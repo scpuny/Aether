@@ -1,0 +1,49 @@
+{
+  "manifest_version": 3,
+  "name": "Aether Downloader",
+  "version": "0.1.0",
+  "description": "将下载任务无缝交给 Aether 多协议下载引擎（HTTP/FTP/SFTP/WS）",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqqc5X8azm+2skr3OODuhyqSfJGEE4CNpyvdC1FXQfjtxlWb8lmEWum6hW4LdXu+ToPCvDjllph4zEbL8APOhiqBX+gYWdcPzjNbFpb7NB0iPTv44TCbmMzjUayiTmK+S1qOZS9mvQFOKmIYfBKUv7sKqP4W40SJ39MnnljstN7OzwTxVMpMA1NkVe3+SPU81aVug5IE6DtzRbAUZonc+W618GKNOWg3tDuaI0F1pVwIexMReiDkCVLgvhdQpxE5rFqaFsRNDn4B+o1eXBV8CU7FwmNl/paAMDxX+j6EYFxo8pQZvxkP0ftnRVAb3wN4tPQmS077z8K76lNq6KOxPUwIDAQAB",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "aether-downloader@xhmes.com",
+      "strict_min_version": "109.0"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "downloads",
+    "contextMenus",
+    "tabs",
+    "storage",
+    "activeTab"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "action": {
+    "default_title": "Aether 下载器",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

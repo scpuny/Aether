@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      width: 330px; margin: 0; padding: 16px;
+      font: 13px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', sans-serif;
+      color: #18213a; background: #f5f7fc;
+    }
+    .head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .logo { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, #4f6ef7, #8b5cf6, #38bdf8); display: grid; place-items: center; color: #fff; font-size: 18px; font-weight: 700; }
+    .title { font-size: 15px; font-weight: 750; }
+    .status { margin-left: auto; font-size: 10.5px; font-weight: 650; padding: 3px 8px; border-radius: 8px; background: #e6f7ef; color: #0f9d6e; }
+    .status.off { background: #fdeaea; color: #dc2626; }
+    .card { background: #fff; border: 1px solid rgba(120,140,190,0.16); border-radius: 12px; padding: 12px; margin-bottom: 10px; box-shadow: 0 4px 14px rgba(35,52,105,0.05); }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; }
+    .row + .row { border-top: 1px solid rgba(120,140,190,0.12); }
+    .label { font-weight: 620; }
+    .desc { font-size: 11px; color: #8895b2; }
+    .switch { width: 36px; height: 20px; border-radius: 99px; background: #cbd5e1; position: relative; cursor: pointer; transition: background .2s; flex: 0 0 36px; }
+    .switch.on { background: linear-gradient(135deg, #4f6ef7, #8b5cf6); }
+    .switch::after { content: ''; position: absolute; width: 14px; height: 14px; top: 3px; left: 3px; border-radius: 50%; background: #fff; transition: transform .2s; }
+    .switch.on::after { transform: translateX(16px); }
+    input, textarea { width: 100%; padding: 8px 10px; border: 1px solid #d7deee; border-radius: 9px; outline: none; font: inherit; resize: none; }
+    input:focus { border-color: #4f6ef7; }
+    button.primary { width: 100%; margin-top: 8px; padding: 9px; border: none; border-radius: 9px; background: linear-gradient(135deg, #4f6ef7, #8b5cf6); color: #fff; font-weight: 680; cursor: pointer; }
+    .task { padding: 7px 0; border-top: 1px solid rgba(120,140,190,0.12); }
+    .task:first-child { border-top: none; }
+    .task-name { font-size: 12px; font-weight: 620; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .task-meta { font-size: 10.5px; color: #8895b2; }
+    .hint { font-size: 11px; color: #8895b2; line-height: 1.6; }
+    .error { color: #dc2626; font-size: 11px; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <div class="logo">↓</div>
+    <div>
+      <div class="title">Aether 下载器</div>
+      <div class="desc">多协议 · 断点续传</div>
+    </div>
+    <span id="status" class="status">检测中…</span>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div><div class="label">自动捕获下载</div><div class="desc">接管浏览器下载，转交 Aether 引擎</div></div>
+      <div id="autoCapture" class="switch"></div>
+    </div>
+    <div class="row">
+      <div><div class="label">页面悬浮按钮</div><div class="desc">在网页中快速提交当前链接</div></div>
+      <div id="showOverlay" class="switch"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label" style="margin-bottom: 8px">手动添加链接</div>
+    <input id="url" placeholder="https:// / ftp:// / sftp:// / ws://" />
+    <button id="submit" class="primary">交给 Aether 下载</button>
+    <div id="msg" class="error"></div>
+  </div>
+
+  <div class="card">
+    <div class="label" style="margin-bottom: 4px">最近任务</div>
+    <div id="tasks" class="hint">正在读取…</div>
+  </div>
+
+  <div class="hint">首次使用请在 Aether 设置中点击「安装浏览器集成」，然后加载本扩展目录。</div>
+  <script src="popup.js"></script>
+</body>
+</html>

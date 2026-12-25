@@ -1,0 +1,157 @@
+pub mod browser;
+pub mod commands;
+pub mod ipc;
+
+use aether_core::Engine;
+use commands::AppState;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, WindowEvent};
+use tracing_subscriber::EnvFilter;
+
+pub fn run() -> anyhow::Result<()> {
+    // WebKitGTK 2.52+ defaults to DMA-BUF/GL composition. On X11 hosts without
+    // /dev/dri (llvmpipe software rendering) this leaves the WebView blank.
+    #[cfg(target_os = "linux")]
+    if !std::path::Path::new("/dev/dri").exists() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        std::env::set_var("LIBGL_ALWAYS_SOFTWARE", "1");
+    }
+
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("aether_core=info,aether_desktop=info,warn")),
+        )
+        .init();
+
+    let args: Vec<String> = std::env::args().collect();
+    let data_dir = dirs::config_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("aether");
+    std::fs::create_dir_all(&data_dir)?;
+
+    if args.iter().any(|a| a == "--install-browser-integration") {
+        let report = browser::install_browser_integration()?;
+        println!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+
+    if args.iter().any(|a| a == "--ipc-info") {
+        let content = std::fs::read_to_string(data_dir.join("ipc.json"))?;
+        println!("{content}");
+        return Ok(());
+    }
+
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let _rt_guard = rt.enter();
+
+    let engine = Engine::new(&data_dir)?;
+    let (ipc, _ipc_handle) = rt.block_on(ipc::start_ipc(engine.clone()))?;
+    std::fs::write(data_dir.join("ipc.json"), serde_json::to_vec_pretty(&ipc)?)?;
+    engine.start();
+
+    tauri::Builder::default()
+        .manage(AppState {
+            engine: engine.clone(),
+            ipc: ipc.clone(),
+            data_dir: data_dir.clone(),
+        })
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            let mut rx = engine.subscribe();
+            tauri::async_runtime::spawn(async move {
+                while let Ok(event) = rx.recv().await {
+                    let _ = handle.emit("engine-event", event);
+                }
+            });
+
+            let show_item = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+            let pause_item = MenuItem::with_id(app, "pause_all", "暂停全部任务", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "退出 Aether", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_item, &pause_item, &quit_item])?;
+
+            let engine_for_tray = engine.clone();
+            app.on_menu_event(move |app, event| match event.id.as_ref() {
+                "show" => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                }
+                "pause_all" => {
+                    let _ = engine_for_tray.pause_all();
+                }
+                "quit" => {
+                    app.exit(0);
+                }
+                _ => {}
+            });
+
+            let mut tray = TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip("Aether · 全能下载");
+            if let Some(icon) = app.default_window_icon().cloned() {
+                tray = tray.icon(icon);
+            }
+            tray.build(app)?;
+
+            app.on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    let app = tray.app_handle();
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                }
+            });
+
+            if let Some(window) = app.get_webview_window("main") {
+                let win = window.clone();
+                window.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = win.hide();
+                    }
+                });
+            }
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::list_tasks,
+            commands::add_task,
+            commands::probe_url,
+            commands::pause_task,
+            commands::resume_task,
+            commands::cancel_task,
+            commands::retry_task,
+            commands::remove_task,
+            commands::pause_all,
+            commands::resume_all,
+            commands::clear_completed,
+            commands::get_settings,
+            commands::update_settings,
+            commands::get_app_info,
+            commands::get_browser_integration_report,
+            commands::open_file,
+            commands::show_in_folder,
+            commands::pick_directory,
+        ])
+        .run(tauri::generate_context!())?;
+    Ok(())
+}
+
+pub fn ipc_info_path() -> std::path::PathBuf {
+    dirs::config_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("aether")
+        .join("ipc.json")
+}
