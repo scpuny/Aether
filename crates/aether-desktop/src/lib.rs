@@ -115,11 +115,17 @@ pub fn run() -> anyhow::Result<()> {
 
             if let Some(window) = app.get_webview_window("main") {
                 let win = window.clone();
-                window.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
+                let state_handle = app.handle().clone();
+                window.on_window_event(move |event| match event {
+                    WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
                         let _ = win.hide();
                     }
+                    WindowEvent::Resized(_) => {
+                        let maximized = win.is_maximized().unwrap_or(false);
+                        let _ = state_handle.emit("window-state", serde_json::json!({ "maximized": maximized }));
+                    }
+                    _ => {}
                 });
             }
 
@@ -144,6 +150,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::open_file,
             commands::show_in_folder,
             commands::pick_directory,
+            commands::window_action,
         ])
         .run(tauri::generate_context!())?;
     Ok(())

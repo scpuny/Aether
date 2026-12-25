@@ -5,7 +5,7 @@ use aether_core::{
 };
 use serde::Serialize;
 use std::path::PathBuf;
-use tauri::State;
+use tauri::{State, Window};
 
 pub struct AppState {
     pub engine: Engine,
@@ -280,4 +280,23 @@ fn pick_directory_blocking(current: Option<String>) -> Result<Option<String>, St
 
     #[allow(unreachable_code)]
     Ok(None)
+}
+
+/// Window controls for the custom titlebar. Returns the maximized state so the
+/// UI can keep its restore/maximize icon in sync.
+#[tauri::command]
+pub fn window_action(action: String, window: Window) -> Result<bool, String> {
+    match action.as_str() {
+        "minimize" => window.minimize().map_err(err)?,
+        "toggle_maximize" => {
+            if window.is_maximized().map_err(err)? {
+                window.unmaximize().map_err(err)?;
+            } else {
+                window.maximize().map_err(err)?;
+            }
+        }
+        "close" => window.close().map_err(err)?,
+        _ => return Err(format!("unknown window action: {action}")),
+    }
+    Ok(window.is_maximized().unwrap_or(false))
 }

@@ -19,7 +19,9 @@ const totalSpeed = ref(0)
 const showNewModal = ref(false)
 const detailTask = ref(null)
 const toasts = ref([])
+const maximized = ref(false)
 let unlisten = null
+let unlistenWindowState = null
 
 const newUrls = ref('')
 const newFilename = ref('')
@@ -50,6 +52,9 @@ const overviewNav = computed(() => navItems.filter((i) => i.group === 'overview'
 const taskNav = computed(() => navItems.filter((i) => i.group === 'tasks'))
 const isDashboard = computed(() => view.value === 'dashboard')
 const isTaskView = computed(() => view.value !== 'dashboard' && view.value !== 'settings')
+const platform = computed(() => appInfo.value?.os || 'linux')
+const isMac = computed(() => platform.value === 'macos')
+const isWindows = computed(() => platform.value === 'windows')
 
 const counts = computed(() => ({
   all: tasks.value.length,
@@ -147,6 +152,16 @@ const statusText = { queued: '排队中', running: '下载中', paused: '已暂�
 
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme)
+}
+
+async function windowAction(action) {
+  if (isMockMode) return
+  try {
+    const state = await invoke('window_action', { action })
+    if (typeof state === 'boolean') maximized.value = state
+  } catch (e) {
+    toast(`窗口操作失败：${e}`, 'error')
+  }
 }
 
 async function load() {
@@ -368,11 +383,15 @@ watch(isDashboard, (visible) => {
 onMounted(async () => {
   await load()
   unlisten = await listen('engine-event', onEngineEvent)
+  unlistenWindowState = await listen('window-state', ({ payload }) => {
+    if (payload && typeof payload.maximized === 'boolean') maximized.value = payload.maximized
+  })
   await nextTick()
   bindChartObserver()
 })
 onUnmounted(() => {
   if (unlisten) unlisten()
+  if (unlistenWindowState) unlistenWindowState()
   if (chartObserver) chartObserver.disconnect()
 })
 </script>
@@ -401,9 +420,37 @@ onUnmounted(() => {
     <symbol id="i-expand" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
     <symbol id="i-collapse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
     <symbol id="i-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 18a9 9 0 1 1 15 0"/><path d="M12 14l4.2-4.2"/><circle cx="12" cy="14" r="1.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-win-min" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-win-max" viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="0.6" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
+    <symbol id="i-win-restore" viewBox="0 0 12 12"><path d="M3.5 4.5V3.2c0-.4.3-.7.7-.7h4.6c.4 0 .7.3.7.7v4.6c0 .4-.3.7-.7.7H8.5" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="2.2" y="4.5" width="6" height="6" rx="0.5" fill="none" stroke="currentColor" stroke-width="1.1"/></symbol>
+    <symbol id="i-win-close" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7m0-7-7 7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
   </svg>
 
-  <div class="app-shell">
+  <div class="app-shell" :class="['platform-' + platform, { maximized }]">
+    <div class="titlebar" data-tauri-drag-region @dblclick="windowAction('toggle_maximize')">
+      <div class="titlebar-left" data-tauri-drag-region>
+        <div v-if="isMac" class="traffic-lights" @dblclick.stop>
+          <button class="tl-btn tl-close" title="关闭" @click.stop="windowAction('close')"></button>
+          <button class="tl-btn tl-min" title="最小化" @click.stop="windowAction('minimize')"></button>
+          <button class="tl-btn tl-max" title="最大化" @click.stop="windowAction('toggle_maximize')"></button>
+        </div>
+        <div class="titlebar-brand" data-tauri-drag-region>
+          <svg><use href="#i-download"/></svg>
+          <span>Aether</span>
+          <span class="titlebar-sep">·</span>
+          <span class="titlebar-sub">{{ viewTitles[view][0] }}</span>
+        </div>
+      </div>
+      <div v-if="!isMac" class="window-controls" @dblclick.stop>
+        <button class="wc-btn" title="最小化" @click.stop="windowAction('minimize')"><svg><use href="#i-win-min"/></svg></button>
+        <button class="wc-btn" :title="maximized ? '还原' : '最大化'" @click.stop="windowAction('toggle_maximize')">
+          <svg><use :href="maximized ? '#i-win-restore' : '#i-win-max'"/></svg>
+        </button>
+        <button class="wc-btn wc-close" title="关闭" @click.stop="windowAction('close')"><svg><use href="#i-win-close"/></svg></button>
+      </div>
+    </div>
+
+    <div class="app-body">
     <aside class="sidebar">
       <div class="brand">
         <div class="brand-mark"><svg width="21" height="21"><use href="#i-download"/></svg></div>
@@ -701,6 +748,7 @@ onUnmounted(() => {
         </template>
       </div>
     </main>
+    </div>
   </div>
 
   <!-- New task modal -->
