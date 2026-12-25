@@ -424,6 +424,10 @@ onUnmounted(() => {
     <symbol id="i-win-max" viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="0.6" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
     <symbol id="i-win-restore" viewBox="0 0 12 12"><path d="M3.5 4.5V3.2c0-.4.3-.7.7-.7h4.6c.4 0 .7.3.7.7v4.6c0 .4-.3.7-.7.7H8.5" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="2.2" y="4.5" width="6" height="6" rx="0.5" fill="none" stroke="currentColor" stroke-width="1.1"/></symbol>
     <symbol id="i-win-close" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7m0-7-7 7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
+    <symbol id="i-logo" viewBox="70 72 372 372" fill="none">
+      <path d="M152 404 L256 112 M360 404 L256 112" stroke="currentColor" stroke-width="60" stroke-linecap="round"/>
+      <path fill="currentColor" d="M190 258 L322 258 Q334 258 334 270 L334 288 Q334 300 322 300 L288 300 L264 386 Q256 410 248 386 L224 300 L190 300 Q178 300 178 288 L178 270 Q178 258 190 258 Z"/>
+    </symbol>
   </svg>
 
   <div class="app-shell" :class="['platform-' + platform, { maximized }]">
@@ -435,7 +439,7 @@ onUnmounted(() => {
           <button class="tl-btn tl-max" title="最大化" @click.stop="windowAction('toggle_maximize')"></button>
         </div>
         <div class="titlebar-brand" data-tauri-drag-region>
-          <svg><use href="#i-download"/></svg>
+          <svg><use href="#i-logo"/></svg>
           <span>Aether</span>
           <span class="titlebar-sep">·</span>
           <span class="titlebar-sub">{{ viewTitles[view][0] }}</span>
@@ -453,7 +457,7 @@ onUnmounted(() => {
     <div class="app-body">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-mark"><svg width="21" height="21"><use href="#i-download"/></svg></div>
+        <div class="brand-mark"><svg width="24" height="24"><use href="#i-logo"/></svg></div>
         <div>
           <div class="brand-title">Aether</div>
           <div class="brand-sub">Multi-Protocol</div>
