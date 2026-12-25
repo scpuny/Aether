@@ -167,13 +167,13 @@ async function load() {
   }
 }
 
-async function saveSettings(patch) {
+async function saveSettings(patch, silent = false) {
   const next = { ...settings.value, ...patch }
   settings.value = next
   applyTheme(next.theme)
   try {
     settings.value = await invoke('update_settings', { settings: next })
-    toast('设置已保存', 'success')
+    if (!silent) toast('设置已保存', 'success')
   } catch (e) {
     toast(`保存设置失败：${e}`, 'error')
   }
@@ -456,7 +456,7 @@ onUnmounted(() => {
             <svg><use href="#i-search"/></svg>
             <input v-model="search" placeholder="搜索文件名、链接或协议…" />
           </div>
-          <button class="btn-icon" :title="settings.theme === 'dark' ? '切换浅色' : '切换深色'" @click="saveSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })">
+          <button class="btn-icon" :title="settings.theme === 'dark' ? '切换浅色' : '切换深色'" @click="saveSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' }, true)">
             <svg><use :href="settings.theme === 'dark' ? '#i-sun' : '#i-moon'"/></svg>
           </button>
           <button class="btn btn-primary" @click="showNewModal = true">
