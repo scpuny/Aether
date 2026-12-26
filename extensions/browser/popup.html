@@ -10,7 +10,7 @@
       color: #18213a; background: #f5f7fc;
     }
     .head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-    .logo { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, #4f6ef7, #8b5cf6, #38bdf8); display: grid; place-items: center; color: #fff; font-size: 18px; font-weight: 700; }
+    .logo { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 10px; background: #4f6ef7; display: grid; place-items: center; color: #fff; }
     .title { font-size: 15px; font-weight: 750; }
     .status { margin-left: auto; font-size: 10.5px; font-weight: 650; padding: 3px 8px; border-radius: 8px; background: #e6f7ef; color: #0f9d6e; }
     .status.off { background: #fdeaea; color: #dc2626; }
@@ -36,7 +36,23 @@
 </head>
 <body>
   <div class="head">
-    <div class="logo">↓</div>
+    <div class="logo">
+      <svg width="24" height="24" viewBox="64 56 384 400" aria-hidden="true">
+        <mask id="popup-logo-cut">
+          <rect x="0" y="0" width="512" height="512" fill="#fff"/>
+          <rect x="168" y="166" width="176" height="56" rx="6" fill="#000"/>
+        </mask>
+        <g fill="currentColor" mask="url(#popup-logo-cut)">
+          <rect x="76" y="196" width="360" height="88" rx="16"/>
+          <circle cx="148" cy="196" r="72"/>
+          <circle cx="364" cy="196" r="72"/>
+          <circle cx="256" cy="162" r="98"/>
+          <path d="M226 300 H286 V356 H342 Q350 356 344 363 L262 445 Q256 451 250 445 L168 363 Q162 356 170 356 H226 Z"/>
+          <rect x="76" y="300" width="56" height="148" rx="8"/>
+          <rect x="380" y="300" width="56" height="148" rx="8"/>
+        </g>
+      </svg>
+    </div>
     <div>
       <div class="title">Aether 下载器</div>
       <div class="desc">多协议 · 断点续传</div>

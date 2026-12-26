@@ -460,9 +460,20 @@ onUnmounted(() => {
     <symbol id="i-win-max" viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7" rx="0.6" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
     <symbol id="i-win-restore" viewBox="0 0 12 12"><path d="M3.5 4.5V3.2c0-.4.3-.7.7-.7h4.6c.4 0 .7.3.7.7v4.6c0 .4-.3.7-.7.7H8.5" fill="none" stroke="currentColor" stroke-width="1.1"/><rect x="2.2" y="4.5" width="6" height="6" rx="0.5" fill="none" stroke="currentColor" stroke-width="1.1"/></symbol>
     <symbol id="i-win-close" viewBox="0 0 12 12"><path d="M2.5 2.5l7 7m0-7-7 7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
-    <symbol id="i-logo" viewBox="70 72 372 372" fill="none">
-      <path d="M152 404 L256 112 M360 404 L256 112" stroke="currentColor" stroke-width="60" stroke-linecap="round"/>
-      <path fill="currentColor" d="M190 258 L322 258 Q334 258 334 270 L334 288 Q334 300 322 300 L288 300 L264 386 Q256 410 248 386 L224 300 L190 300 Q178 300 178 288 L178 270 Q178 258 190 258 Z"/>
+    <symbol id="i-logo" viewBox="64 56 384 400">
+      <mask id="i-logo-cut">
+        <rect x="0" y="0" width="512" height="512" fill="#fff"/>
+        <rect x="168" y="166" width="176" height="56" rx="6" fill="#000"/>
+      </mask>
+      <g fill="currentColor" mask="url(#i-logo-cut)">
+        <rect x="76" y="196" width="360" height="88" rx="16"/>
+        <circle cx="148" cy="196" r="72"/>
+        <circle cx="364" cy="196" r="72"/>
+        <circle cx="256" cy="162" r="98"/>
+        <path d="M226 300 H286 V356 H342 Q350 356 344 363 L262 445 Q256 451 250 445 L168 363 Q162 356 170 356 H226 Z"/>
+        <rect x="76" y="300" width="56" height="148" rx="8"/>
+        <rect x="380" y="300" width="56" height="148" rx="8"/>
+      </g>
     </symbol>
   </svg>
 
