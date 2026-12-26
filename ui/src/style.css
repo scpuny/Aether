@@ -57,6 +57,7 @@ button { cursor: pointer; border: none; background: none; }
 ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
 .num { font-variant-numeric: tabular-nums; }
+.fixed-metric { white-space: pre; font-variant-numeric: tabular-nums; }
 
 body { background: transparent; }
 
@@ -167,7 +168,7 @@ body { background: transparent; }
 }
 .nav-item svg { width: 16px; height: 16px; flex: 0 0 16px; }
 .nav-badge {
-  margin-left: auto; font-size: 10.5px; font-weight: 700;
+  margin-left: auto; font-size: 10.5px; font-weight: 700; min-width: 24px; text-align: center;
   padding: 2px 7px; border-radius: 8px; background: rgba(120, 140, 190, 0.14); color: var(--text-secondary);
 }
 .nav-item.active .nav-badge { background: rgba(255,255,255,0.24); color: #fff; }
@@ -261,7 +262,7 @@ body { background: transparent; }
 }
 .stat-value {
   font-size: 26px; font-weight: 800; letter-spacing: -0.7px; margin: 12px 0 1px;
-  position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  position: relative; white-space: pre; overflow: hidden; text-overflow: ellipsis;
 }
 .stat-unit { font-size: 13px; font-weight: 700; color: var(--text-muted); margin-left: 3px; letter-spacing: 0; }
 .stat-label { font-size: 11.5px; color: var(--text-muted); position: relative; }
@@ -326,7 +327,7 @@ button.legend-item:hover { opacity: 0.78; }
 .ov-path { display: block; font-size: 12px; }
 .ov-desc { font-size: 10.5px; color: var(--text-muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .overview-actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
-.action-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 7px; background: var(--gradient-soft); color: var(--primary); }
+.action-badge { font-size: 10px; font-weight: 700; min-width: 22px; text-align: center; padding: 1px 6px; border-radius: 7px; background: var(--gradient-soft); color: var(--primary); }
 
 /* Toolbar */
 .list-toolbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 12px; }
@@ -334,7 +335,7 @@ button.legend-item:hover { opacity: 0.78; }
 .filter-tab { padding: 6px 13px; border-radius: 8px; font-size: 12px; font-weight: 600; color: var(--text-secondary); transition: all .16s; }
 .filter-tab:hover { color: var(--text); }
 .filter-tab.active { background: var(--gradient); color: #fff; box-shadow: 0 4px 12px rgba(79,110,247,0.25); }
-.tab-count { font-size: 10px; font-weight: 700; opacity: .72; margin-left: 3px; }
+.tab-count { font-size: 10px; font-weight: 700; opacity: .72; margin-left: 3px; display: inline-block; min-width: 15px; text-align: center; }
 .toolbar-actions { display: flex; align-items: center; gap: 8px; }
 
 /* Task list */
@@ -364,7 +365,7 @@ button.legend-item:hover { opacity: 0.78; }
 .progress-fill.failed { background: linear-gradient(90deg, #ef4444, #f97316); }
 .progress-fill.paused { background: linear-gradient(90deg, #94a3b8, #cbd5e1); }
 .progress-pct { font-size: 11px; font-weight: 700; color: var(--text-secondary); width: 38px; text-align: right; }
-.task-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 122px; text-align: right; }
+.task-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 224px; text-align: right; }
 .status-line { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 650; }
 .status-dot { width: 6px; height: 6px; border-radius: 50%; }
 .status-dot.running { background: var(--primary); box-shadow: 0 0 0 3px rgba(79,110,247,0.18); animation: blink 1.8s infinite; }
