@@ -30,6 +30,7 @@ function ensurePort() {
     const entry = pending.get(msg._seq);
     if (entry) {
       pending.delete(msg._seq);
+      lastError = null;
       entry.resolve(msg);
     }
   });
@@ -76,9 +77,22 @@ function setSetting(key, value) {
   });
 }
 
+// Desktop settings are authoritative; local storage is the offline fallback.
+async function getAutoCapture() {
+  const fallback = await getSetting('autoCapture', true);
+  if (lastError) return fallback;
+  const res = await sendNative({ type: 'status' }).catch(() => null);
+  const desktop = res && res.settings && res.settings.auto_capture_browser;
+  if (typeof desktop === 'boolean') {
+    await setSetting('autoCapture', desktop);
+    return desktop;
+  }
+  return fallback;
+}
+
 async function submitDownload(url, filename, tabId) {
   if (!url || !SUPPORTED_URL.test(url)) return { ok: false, error: '不支持的协议' };
-  const autoCapture = await getSetting('autoCapture', true);
+  const autoCapture = await getAutoCapture();
   if (!autoCapture && tabId == null) return { ok: false, error: '自动捕获已关闭' };
   let referrer = null;
   if (tabId != null) {
@@ -124,7 +138,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 if (chrome.downloads && chrome.downloads.onCreated) {
   chrome.downloads.onCreated.addListener((item) => {
     (async () => {
-      const autoCapture = await getSetting('autoCapture', true);
+      const autoCapture = await getAutoCapture();
       if (!autoCapture || !item || !SUPPORTED_URL.test(item.url || '')) return;
       const res = await submitDownload(item.url, item.filename, null).catch(() => null);
       if (res && res.ok) {
@@ -138,7 +152,7 @@ if (chrome.downloads && chrome.downloads.onCreated) {
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status !== 'loading' || !tab || !tab.url) return;
   (async () => {
-    const autoCapture = await getSetting('autoCapture', true);
+    const autoCapture = await getAutoCapture();
     if (!autoCapture || !DIRECT_FILE.test(tab.url) || !SUPPORTED_URL.test(tab.url)) return;
     const res = await submitDownload(tab.url, null, tabId).catch(() => null);
     if (res && res.ok) {
@@ -171,14 +185,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         case 'getOptions': {
           sendResponse({
-            autoCapture: await getSetting('autoCapture', true),
+            autoCapture: await getAutoCapture(),
             showOverlay: await getSetting('showOverlay', false)
           });
           break;
         }
         case 'setOptions': {
-          await setSetting('autoCapture', Boolean(message.autoCapture));
+          const autoCapture = Boolean(message.autoCapture);
+          await setSetting('autoCapture', autoCapture);
           await setSetting('showOverlay', Boolean(message.showOverlay));
+          await sendNative({ type: 'set_auto_capture', value: autoCapture }).catch(() => null);
           sendResponse({ ok: true });
           break;
         }

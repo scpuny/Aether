@@ -1,7 +1,7 @@
 use crate::error::{AetherError, Result};
 use crate::model::{ProbeResult, Protocol};
 use crate::protocol::DownloadContext;
-use crate::util::{filename_from_url, verify_checksum};
+use crate::util::{filename_from_url, finalize_part_file, verify_checksum};
 use russh::keys::PrivateKeyWithHashAlg;
 use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::OpenFlags;
@@ -13,17 +13,155 @@ use url::Url;
 
 const READ_CHUNK: usize = 64 * 1024;
 
-struct SftpHandler;
+struct SftpHandler {
+    host: String,
+    host_key: String,
+}
 
 impl russh::client::Handler for SftpHandler {
     type Error = anyhow::Error;
 
     async fn check_server_key(
         &mut self,
-        _server_public_key: &russh::keys::PublicKey,
+        server_public_key: &russh::keys::PublicKey,
     ) -> std::result::Result<bool, Self::Error> {
-        Ok(true)
+        match verify_host_key(&self.host, &self.host_key, server_public_key)? {
+            HostKeyStatus::Trusted => Ok(true),
+            HostKeyStatus::Unknown => {
+                remember_host_key(&self.host_key, server_public_key)?;
+                Ok(true)
+            }
+        }
     }
+}
+
+enum HostKeyStatus {
+    Trusted,
+    Unknown,
+}
+
+fn host_pattern_matches(pattern: &str, host: &str, host_key: &str) -> bool {
+    pattern.split(',').any(|entry| {
+        let entry = entry.trim();
+        entry == host_key
+            || entry == host
+            || entry == "*"
+            || (entry.len() > 2
+                && entry.starts_with('*')
+                && entry.ends_with('*')
+                && host.contains(&entry[1..entry.len() - 1]))
+    })
+}
+
+/// Match OpenSSH hashed host entries (`|1|<base64 salt>|<base64 hmac>`).
+fn hashed_host_matches(line: &str, host_key: &str) -> bool {
+    use base64::Engine;
+    use hmac::{Hmac, Mac};
+    use sha1::Sha1;
+
+    let Some(rest) = line.strip_prefix("|1|") else {
+        return false;
+    };
+    let Some((salt_b64, hash_b64)) = rest.split_once('|') else {
+        return false;
+    };
+    let Ok(salt) = base64::engine::general_purpose::STANDARD.decode(salt_b64) else {
+        return false;
+    };
+    let Ok(expected) = base64::engine::general_purpose::STANDARD.decode(hash_b64) else {
+        return false;
+    };
+    let Ok(mut mac) = Hmac::<Sha1>::new_from_slice(&salt) else {
+        return false;
+    };
+    mac.update(host_key.as_bytes());
+    mac.verify_slice(&expected).is_ok()
+}
+
+/// Check ~/.ssh/known_hosts and Aether's trust-on-first-use store.
+/// A host with known keys but no matching key is rejected.
+fn verify_host_key(
+    host: &str,
+    host_key: &str,
+    server_key: &russh::keys::PublicKey,
+) -> anyhow::Result<HostKeyStatus> {
+    let Some(home) = dirs::home_dir() else {
+        anyhow::bail!("cannot resolve home directory for SSH host key verification");
+    };
+    let mut found_entry = false;
+    for rel in ["ssh/known_hosts", "ssh/aether_known_hosts"] {
+        let path = home.join(rel);
+        let Ok(content) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        for line in content.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let mut fields = line.split_whitespace();
+            let (Some(pattern), Some(algo), Some(b64)) =
+                (fields.next(), fields.next(), fields.next())
+            else {
+                continue;
+            };
+            let matched = if pattern.starts_with("|1|") {
+                hashed_host_matches(pattern, host_key)
+            } else {
+                host_pattern_matches(pattern, host, host_key)
+            };
+            if !matched {
+                continue;
+            }
+            found_entry = true;
+            let candidate = russh::keys::PublicKey::from_openssh(&format!("{algo} {b64}")).ok();
+            if candidate.as_ref() == Some(server_key) {
+                return Ok(HostKeyStatus::Trusted);
+            }
+        }
+    }
+    if found_entry {
+        anyhow::bail!(
+            "host key for {host_key} does not match known_hosts; \
+             verify the server or remove the stale entry"
+        );
+    }
+    Ok(HostKeyStatus::Unknown)
+}
+
+fn remember_host_key(
+    host_key: &str,
+    server_key: &russh::keys::PublicKey,
+) -> anyhow::Result<()> {
+    let home = dirs::home_dir().ok_or_else(|| anyhow::anyhow!("cannot resolve home directory"))?;
+    let dir = home.join(".ssh");
+    std::fs::create_dir_all(&dir)?;
+    let encoded = server_key.to_openssh()?;
+    let mut fields = encoded.split_whitespace();
+    let algo = fields.next().unwrap_or("");
+    let b64 = fields.next().unwrap_or("");
+    if algo.is_empty() || b64.is_empty() {
+        anyhow::bail!("cannot encode server host key");
+    }
+    let path = dir.join("aether_known_hosts");
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(&path)?;
+        writeln!(file, "{host_key} {algo} {b64}")?;
+    }
+    #[cfg(not(unix))]
+    {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
+        writeln!(file, "{host_key} {algo} {b64}")?;
+    }
+    Ok(())
 }
 
 struct SftpConnection {
@@ -70,7 +208,16 @@ fn whoami() -> Option<String> {
 async fn open_sftp(raw_url: &str) -> Result<SftpConnection> {
     let (parsed, host, port, user, password, remote_path) = parse_sftp_url(raw_url)?;
     let config = Arc::new(russh::client::Config::default());
-    let mut session = russh::client::connect(config, (host.as_str(), port), SftpHandler)
+    let host_key = if port == 22 {
+        host.clone()
+    } else {
+        format!("[{host}]:{port}")
+    };
+    let handler = SftpHandler {
+        host: host.clone(),
+        host_key,
+    };
+    let mut session = russh::client::connect(config, (host.as_str(), port), handler)
         .await
         .map_err(|e| AetherError::Protocol(format!("SSH connect failed: {e}")))?;
 
@@ -198,11 +345,8 @@ pub async fn download(ctx: DownloadContext) -> Result<()> {
     drop(conn);
 
     let final_path = PathBuf::from(&ctx.task.save_path);
-    if let Some(parent) = final_path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
     let tmp_path = final_path.with_extension("aether-tmp");
-    tokio::fs::copy(&part_file, &tmp_path).await?;
+    finalize_part_file(&part_file, &tmp_path).await?;
     if let Some(checksum) = &ctx.task.checksum {
         verify_checksum(&tmp_path, checksum).await?;
     }

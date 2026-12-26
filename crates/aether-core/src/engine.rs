@@ -101,7 +101,13 @@ impl Engine {
             )));
         }
 
-        let probe = crate::protocol::probe(&url).await.ok();
+        let probe = crate::protocol::probe_with_options(
+            &url,
+            req.referrer.as_deref(),
+            req.headers.as_ref(),
+        )
+        .await
+        .ok();
         let parsed = url::Url::parse(&url).ok();
         let filename = req
             .filename
@@ -149,6 +155,8 @@ impl Engine {
             speed_bps: 0,
             checksum: req.checksum,
             source: req.source,
+            referrer: req.referrer,
+            headers: req.headers,
             error: None,
             retries: 0,
             created_at: now,
@@ -171,9 +179,12 @@ impl Engine {
         task.speed_bps = 0;
         self.inner.store.update_task(&task)?;
         if let Some(control) = self.inner.controls.lock().get(id) {
-            control.pause();
+            // Stop the running worker so its concurrency slot is released.
+            // run_task keeps the status Paused when the database says so.
+            control.cancel();
         }
         self.emit(EngineEvent::TaskUpdated { task });
+        self.schedule();
         Ok(())
     }
 
@@ -185,11 +196,7 @@ impl Engine {
         task.status = TaskStatus::Queued;
         task.error = None;
         self.inner.store.update_task(&task)?;
-        if let Some(control) = self.inner.controls.lock().get(id) {
-            control.resume();
-            task.status = TaskStatus::Running;
-            self.emit(EngineEvent::TaskUpdated { task });
-        }
+        self.emit(EngineEvent::TaskUpdated { task });
         self.schedule();
         Ok(())
     }
@@ -352,6 +359,7 @@ impl Engine {
                 engine.inner.controls.lock().remove(&id);
                 engine.inner.window_bytes.lock().remove(&id);
                 engine.inner.progress.lock().remove(&id);
+                engine.schedule();
             });
         }
     }
@@ -416,7 +424,19 @@ impl Engine {
                 }
             }
             Err(AetherError::Cancelled) => {
-                latest.status = TaskStatus::Cancelled;
+                // Cancellation is also used to stop workers on pause/resume.
+                // Re-read the status so a fast pause -> resume cannot be overwritten
+                // with a stale Paused value; a plain cancel stays Cancelled.
+                let current = self
+                    .inner
+                    .store
+                    .get_task(&id)?
+                    .map(|t| t.status)
+                    .unwrap_or(latest.status);
+                latest.status = match current {
+                    TaskStatus::Paused | TaskStatus::Queued => current,
+                    _ => TaskStatus::Cancelled,
+                };
                 latest.speed_bps = 0;
                 if let Some(bytes) = final_bytes {
                     latest.downloaded_bytes = bytes;
@@ -435,7 +455,6 @@ impl Engine {
 
         self.inner.store.update_task(&latest)?;
         self.emit(EngineEvent::TaskUpdated { task: latest });
-        self.schedule();
         Ok(())
     }
 }

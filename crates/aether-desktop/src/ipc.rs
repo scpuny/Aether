@@ -34,7 +34,7 @@ pub async fn start_ipc(engine: Engine) -> anyhow::Result<(IpcInfo, tokio::task::
         .route("/health", get(health))
         .route("/enqueue", post(enqueue))
         .route("/tasks", get(tasks))
-        .route("/settings", get(settings))
+        .route("/settings", get(settings).post(update_settings))
         .with_state(state);
 
     let handle = tokio::spawn(async move {
@@ -94,4 +94,29 @@ async fn settings(
         return Err(StatusCode::UNAUTHORIZED);
     }
     Ok(Json(state.0.settings()))
+}
+
+#[derive(Debug, Deserialize)]
+struct SettingsPatch {
+    auto_capture_browser: bool,
+}
+
+async fn update_settings(
+    State(state): State<IpcState>,
+    headers: HeaderMap,
+    Json(patch): Json<SettingsPatch>,
+) -> Result<Json<EngineSettings>, StatusCode> {
+    if !authorized(&headers, &state.1) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let mut current = state.0.settings();
+    current.auto_capture_browser = patch.auto_capture_browser;
+    state
+        .0
+        .update_settings(current)
+        .map(Json)
+        .map_err(|e| {
+            tracing::warn!("IPC settings update rejected: {e}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })
 }

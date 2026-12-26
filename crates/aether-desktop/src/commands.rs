@@ -1,4 +1,4 @@
-use crate::browser::{install_browser_integration, BrowserInstallReport};
+use crate::browser::{install_browser_integration as setup_browser_integration, BrowserInstallReport};
 use crate::ipc::IpcInfo;
 use aether_core::{
     DownloadTask, Engine, EngineSettings, NewTaskRequest, ProbeResult,
@@ -40,8 +40,10 @@ pub async fn add_task(
 }
 
 #[tauri::command]
-pub async fn probe_url(url: String) -> Result<ProbeResult, String> {
-    aether_core::protocol::probe(&url).await.map_err(err)
+pub async fn probe_url(url: String, referrer: Option<String>) -> Result<ProbeResult, String> {
+    aether_core::protocol::probe_with_options(&url, referrer.as_deref(), None)
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -113,8 +115,8 @@ pub fn get_app_info(state: State<'_, AppState>) -> AppInfo {
 }
 
 #[tauri::command]
-pub fn get_browser_integration_report() -> Result<BrowserInstallReport, String> {
-    install_browser_integration().map_err(err)
+pub fn install_browser_integration() -> Result<BrowserInstallReport, String> {
+    setup_browser_integration().map_err(err)
 }
 
 #[tauri::command]

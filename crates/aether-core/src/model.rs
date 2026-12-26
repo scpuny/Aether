@@ -95,6 +95,8 @@ pub struct DownloadTask {
     pub speed_bps: u64,
     pub checksum: Option<ChecksumSpec>,
     pub source: Option<String>,
+    pub referrer: Option<String>,
+    pub headers: Option<serde_json::Value>,
     pub error: Option<String>,
     pub retries: u32,
     pub created_at: DateTime<Utc>,
@@ -159,6 +161,8 @@ pub struct NewTaskRequest {
     pub connections: Option<u32>,
     pub checksum: Option<ChecksumSpec>,
     pub source: Option<String>,
+    pub referrer: Option<String>,
+    pub headers: Option<serde_json::Value>,
     pub start_immediately: Option<bool>,
 }
 

@@ -16,6 +16,7 @@ struct Incoming {
     headers: Option<Value>,
     #[serde(rename = "_seq", default)]
     seq: Option<u64>,
+    value: Option<bool>,
 }
 
 fn ipc_endpoint() -> Result<(String, String)> {
@@ -106,10 +107,29 @@ async fn handle(msg: Incoming) -> Value {
         "status" => match ipc_endpoint() {
             Ok((base, token)) => {
                 let client = reqwest::Client::new();
-                match client.get(format!("{base}/tasks")).bearer_auth(token).send().await {
+                match client.get(format!("{base}/tasks")).bearer_auth(&token).send().await {
                     Ok(resp) if resp.status().is_success() => {
                         let tasks: Value = resp.json().await.unwrap_or(json!([]));
-                        json!({ "type": "status", "tasks": tasks })
+                        let settings = match client
+                            .get(format!("{base}/settings"))
+                            .bearer_auth(&token)
+                            .send()
+                            .await
+                        {
+                            Ok(resp) if resp.status().is_success() => {
+                                match resp.json::<Value>().await {
+                                    Ok(s) => json!({
+                                        "auto_capture_browser": s
+                                            .get("auto_capture_browser")
+                                            .and_then(Value::as_bool)
+                                            .unwrap_or(true)
+                                    }),
+                                    Err(_) => json!({}),
+                                }
+                            }
+                            _ => json!({}),
+                        };
+                        json!({ "type": "status", "tasks": tasks, "settings": settings })
                     }
                     Ok(resp) => json!({ "type": "status", "error": format!("HTTP {}", resp.status()) }),
                     Err(e) => json!({ "type": "status", "error": e.to_string() }),
@@ -117,6 +137,30 @@ async fn handle(msg: Incoming) -> Value {
             }
             Err(e) => json!({ "type": "status", "error": e.to_string() }),
         },
+        "set_auto_capture" => {
+            let Some(enabled) = msg.value else {
+                return json!({ "type": "ack", "ok": false, "error": "missing value" });
+            };
+            let (base, token) = match ipc_endpoint() {
+                Ok(v) => v,
+                Err(e) => return json!({ "type": "ack", "ok": false, "error": e.to_string() }),
+            };
+            match reqwest::Client::new()
+                .post(format!("{base}/settings"))
+                .bearer_auth(token)
+                .json(&json!({ "auto_capture_browser": enabled }))
+                .send()
+                .await
+            {
+                Ok(resp) if resp.status().is_success() => json!({ "type": "ack", "ok": true }),
+                Ok(resp) => json!({
+                    "type": "ack",
+                    "ok": false,
+                    "error": format!("desktop rejected settings: HTTP {}", resp.status())
+                }),
+                Err(e) => json!({ "type": "ack", "ok": false, "error": e.to_string() }),
+            }
+        }
         other => json!({ "type": "error", "error": format!("unknown message type: {other}") }),
     }
 }

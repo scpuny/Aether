@@ -35,13 +35,17 @@ impl Store {
                 retries INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
                 started_at TEXT,
-                completed_at TEXT
+                completed_at TEXT,
+                referrer TEXT,
+                headers TEXT
              );
              CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
              );",
         )?;
+        ensure_column(&conn, "tasks", "referrer", "ALTER TABLE tasks ADD COLUMN referrer TEXT")?;
+        ensure_column(&conn, "tasks", "headers", "ALTER TABLE tasks ADD COLUMN headers TEXT")?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -53,8 +57,8 @@ impl Store {
             "INSERT OR REPLACE INTO tasks (
                 id, url, protocol, filename, save_path, total_bytes, downloaded_bytes,
                 status, connections, speed_bps, checksum, source, error, retries,
-                created_at, started_at, completed_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                created_at, started_at, completed_at, referrer, headers
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
             params![
                 task.id,
                 task.url,
@@ -73,6 +77,8 @@ impl Store {
                 task.created_at.to_rfc3339(),
                 task.started_at.map(|d| d.to_rfc3339()),
                 task.completed_at.map(|d| d.to_rfc3339()),
+                task.referrer,
+                task.headers.as_ref().map(serde_json::to_string).transpose()?,
             ],
         )?;
         Ok(())
@@ -144,6 +150,18 @@ impl Store {
     }
 }
 
+fn ensure_column(conn: &Connection, table: &str, column: &str, ddl: &str) -> Result<()> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let names = stmt
+        .query_map([], |row| row.get::<_, String>(1))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    drop(stmt);
+    if !names.iter().any(|name| name == column) {
+        conn.execute(ddl, [])?;
+    }
+    Ok(())
+}
+
 fn status_str(status: TaskStatus) -> &'static str {
     match status {
         TaskStatus::Queued => "queued",
@@ -174,6 +192,7 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<DownloadTask> {
     let protocol: String = row.get(2)?;
     let checksum_raw: Option<String> = row.get(10)?;
     let created_at: String = row.get(14)?;
+    let headers_raw: Option<String> = row.get(18)?;
     Ok(DownloadTask {
         id: row.get(0)?,
         url: row.get(1)?,
@@ -196,6 +215,8 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<DownloadTask> {
         speed_bps: row.get::<_, i64>(9)? as u64,
         checksum: checksum_raw.and_then(|raw| serde_json::from_str::<ChecksumSpec>(&raw).ok()),
         source: row.get(11)?,
+        referrer: row.get(17)?,
+        headers: headers_raw.and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok()),
         error: row.get(12)?,
         retries: row.get::<_, i64>(13)? as u32,
         created_at: DateTime::parse_from_rfc3339(&created_at)
@@ -204,4 +225,58 @@ fn row_to_task(row: &rusqlite::Row<'_>) -> rusqlite::Result<DownloadTask> {
         started_at: parse_dt(row.get(15)?),
         completed_at: parse_dt(row.get(16)?),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migrates_legacy_tasks_table() {
+        let dir = std::env::temp_dir().join(format!("aether-db-test-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("aether.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE tasks (
+                    id TEXT PRIMARY KEY, url TEXT NOT NULL, protocol TEXT NOT NULL,
+                    filename TEXT NOT NULL, save_path TEXT NOT NULL, total_bytes INTEGER,
+                    downloaded_bytes INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL,
+                    connections INTEGER NOT NULL DEFAULT 8, speed_bps INTEGER NOT NULL DEFAULT 0,
+                    checksum TEXT, source TEXT, error TEXT, retries INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL, started_at TEXT, completed_at TEXT
+                 );",
+            )
+            .unwrap();
+        }
+
+        let store = Store::open(&path).unwrap();
+        let task = DownloadTask {
+            id: "migrated-1".into(),
+            url: "https://example.com/a.bin".into(),
+            protocol: Protocol::Https,
+            filename: "a.bin".into(),
+            save_path: "/tmp/a.bin".into(),
+            total_bytes: Some(10),
+            downloaded_bytes: 0,
+            status: TaskStatus::Queued,
+            connections: 4,
+            speed_bps: 0,
+            checksum: None,
+            source: None,
+            referrer: Some("https://example.com/page".into()),
+            headers: Some(serde_json::json!({ "Cookie": "a=b" })),
+            error: None,
+            retries: 0,
+            created_at: chrono::Utc::now(),
+            started_at: None,
+            completed_at: None,
+        };
+        store.insert_task(&task).unwrap();
+        let loaded = store.get_task(&task.id).unwrap().unwrap();
+        assert_eq!(loaded.referrer.as_deref(), Some("https://example.com/page"));
+        assert_eq!(loaded.headers, task.headers);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

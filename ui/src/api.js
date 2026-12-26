@@ -212,7 +212,7 @@ export async function invoke(command, args = {}) {
         etag: null,
         last_modified: null
       }
-    case 'get_browser_integration_report':
+    case 'install_browser_integration':
       return {
         native_host_path: '/usr/local/bin/aether-native-host',
         manifest_path: '/home/yangbo/.config/google-chrome/NativeMessagingHosts/com.aether.downloader.json',

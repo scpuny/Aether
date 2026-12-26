@@ -25,6 +25,8 @@ let unlistenWindowState = null
 
 const newUrls = ref('')
 const newFilename = ref('')
+const newReferer = ref('')
+const probeInfo = ref(null)
 const newDir = ref('')
 const newConnections = ref(8)
 const checksumAlgo = ref('')
@@ -133,6 +135,19 @@ function formatAxis(bytes) {
   return `${txt} ${units[i]}`
 }
 
+function maskUrl(raw) {
+  if (!raw) return ''
+  try {
+    const u = new URL(raw)
+    if (u.username || u.password) {
+      u.username = '***'
+      u.password = ''
+      return u.toString()
+    }
+  } catch (_) { /* non-URL string */ }
+  return raw
+}
+
 function pct(task) {
   if (!task.total_bytes || task.total_bytes <= 0) return 0
   return Math.min(100, Math.round((task.downloaded_bytes / task.total_bytes) * 100))
@@ -231,6 +246,8 @@ async function submitNewTask() {
           ? { algo: checksumAlgo.value, expected: checksumValue.value.trim() }
           : null,
         source: null,
+        referrer: newReferer.value.trim() || null,
+        headers: null,
         start_immediately: true
       }
       const task = await invoke('add_task', { req })
@@ -244,9 +261,28 @@ async function submitNewTask() {
     toast(`已创建 ${ok} 个下载任务`, 'success')
     newUrls.value = ''
     newFilename.value = ''
+    newReferer.value = ''
+    probeInfo.value = null
     checksumValue.value = ''
     showNewModal.value = false
     view.value = 'running'
+  }
+}
+
+async function probeFirstUrl() {
+  const first = newUrls.value.trim().split('\n')[0]?.trim()
+  if (!first) {
+    toast('请先输入下载链接', 'error')
+    return
+  }
+  try {
+    const info = await invoke('probe_url', { url: first, referrer: newReferer.value.trim() || null })
+    probeInfo.value = info
+    if (!newFilename.value.trim() && info.filename) newFilename.value = info.filename
+    toast(`探测成功：${info.total_bytes ? formatBytes(info.total_bytes) : '未知大小'}`, 'success')
+  } catch (e) {
+    probeInfo.value = null
+    toast(`探测失败：${e}`, 'error')
   }
 }
 
@@ -260,7 +296,7 @@ async function runCommand(command, id, extra = {}) {
 
 async function installBrowser() {
   try {
-    browserReport.value = await invoke('get_browser_integration_report')
+    browserReport.value = await invoke('install_browser_integration')
     toast('浏览器集成已安装，请加载扩展', 'success')
   } catch (e) {
     toast(`安装失败：${e}`, 'error')
@@ -598,8 +634,8 @@ onUnmounted(() => {
               </div>
               <div class="ov-item">
                 <div class="ov-label">协议支持</div>
-                <div class="ov-value num">6 类协议</div>
-                <div class="ov-desc">HTTP / FTP / SFTP / WS / Magnet</div>
+                <div class="ov-value num">7 种协议 + Magnet 预留</div>
+                <div class="ov-desc">HTTP / HTTPS / FTP / FTPS / SFTP / WS / WSS</div>
               </div>
             </div>
             <div class="overview-actions">
@@ -639,7 +675,7 @@ onUnmounted(() => {
                   <span class="proto-badge">{{ task.protocol.toUpperCase() }}</span>
                   <span v-if="task.source" class="proto-badge">{{ task.source }}</span>
                 </div>
-                <div class="task-url" :title="task.url">{{ task.url }}</div>
+                <div class="task-url" :title="maskUrl(task.url)">{{ maskUrl(task.url) }}</div>
                 <div class="progress-line">
                   <div class="progress-track">
                     <div class="progress-fill" :class="task.status" :style="{ width: pct(task) + '%' }"></div>
@@ -766,7 +802,10 @@ onUnmounted(() => {
         <div class="form-field">
           <label class="form-label">下载链接（支持每行一个批量创建）</label>
           <textarea v-model="newUrls" class="textarea" placeholder="https://example.com/file.zip&#10;ftp://ftp.example.org/pub/data.tar&#10;sftp://user@host:22/path/to/file"></textarea>
-          <div class="hint">支持 HTTP / HTTPS / FTP / FTPS / SFTP / WS / WSS · 当前识别：<span class="protocol-preview">{{ detectedProtocol }}</span></div>
+          <div class="hint">支持 HTTP / HTTPS / FTP / FTPS / SFTP / WS / WSS · 当前识别：<span class="protocol-preview">{{ detectedProtocol }}</span>
+            <button class="btn btn-secondary btn-sm" style="margin-left: 8px" @click="probeFirstUrl">探测首条链接</button>
+          </div>
+          <div v-if="probeInfo" class="hint">探测结果：{{ probeInfo.filename }} · {{ probeInfo.total_bytes ? formatBytes(probeInfo.total_bytes) : '未知大小' }} · {{ probeInfo.supports_range ? '支持断点续传' : '不支持分片' }}</div>
         </div>
         <div class="field-row">
           <div class="form-field">
@@ -777,6 +816,10 @@ onUnmounted(() => {
             <label class="form-label">并发连接数</label>
             <input v-model.number="newConnections" class="input num" type="number" min="1" max="32" />
           </div>
+        </div>
+        <div class="form-field">
+          <label class="form-label">Referer（可选，用于防盗链资源）</label>
+          <input v-model="newReferer" class="input" placeholder="例如 https://example.com/page" />
         </div>
         <div class="field-row">
           <div class="form-field">
@@ -823,7 +866,7 @@ onUnmounted(() => {
         </div>
         <div class="detail-grid">
           <div class="detail-item"><span class="detail-key">状态</span><span class="detail-val">{{ statusText[detailTask.status] }} · {{ pct(detailTask) }}%</span></div>
-          <div class="detail-item"><span class="detail-key">原始链接</span><span class="detail-val">{{ detailTask.url }} <button class="btn-icon" @click="copyText(detailTask.url)"><svg><use href="#i-copy"/></svg></button></span></div>
+          <div class="detail-item"><span class="detail-key">原始链接</span><span class="detail-val">{{ maskUrl(detailTask.url) }} <button class="btn-icon" @click="copyText(maskUrl(detailTask.url))"><svg><use href="#i-copy"/></svg></button></span></div>
           <div class="detail-item"><span class="detail-key">保存路径</span><span class="detail-val code-chip">{{ detailTask.save_path }}</span></div>
           <div class="detail-item"><span class="detail-key">已下载 / 总大小</span><span class="detail-val num">{{ formatBytes(detailTask.downloaded_bytes) }} / {{ detailTask.total_bytes ? formatBytes(detailTask.total_bytes) : '未知' }}</span></div>
           <div class="detail-item"><span class="detail-key">实时速度</span><span class="detail-val num">{{ formatBytes(detailTask.speed_bps) }}/s</span></div>

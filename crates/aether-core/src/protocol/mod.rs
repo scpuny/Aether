@@ -96,9 +96,17 @@ impl DownloadContext {
 }
 
 pub async fn probe(url: &str) -> Result<ProbeResult> {
+    probe_with_options(url, None, None).await
+}
+
+pub async fn probe_with_options(
+    url: &str,
+    referrer: Option<&str>,
+    headers: Option<&serde_json::Value>,
+) -> Result<ProbeResult> {
     let protocol = Protocol::detect(url);
     match protocol {
-        Protocol::Http | Protocol::Https => http::probe(url).await,
+        Protocol::Http | Protocol::Https => http::probe_with_options(url, referrer, headers).await,
         Protocol::Ftp | Protocol::Ftps => ftp::probe(url).await,
         Protocol::Sftp => sftp::probe(url).await,
         Protocol::Ws | Protocol::Wss => Ok(ProbeResult {

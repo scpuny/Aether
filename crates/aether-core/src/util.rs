@@ -175,6 +175,19 @@ impl RateLimiter {
     }
 }
 
+/// Move a completed part file into a temporary destination, falling back to
+/// copying when the parts directory and download directory are on different
+/// filesystems.
+pub async fn finalize_part_file(part: &Path, tmp: &Path) -> Result<()> {
+    if let Some(parent) = tmp.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    if tokio::fs::rename(part, tmp).await.is_err() {
+        tokio::fs::copy(part, tmp).await?;
+    }
+    Ok(())
+}
+
 pub async fn verify_checksum(path: &Path, spec: &ChecksumSpec) -> Result<()> {
     let algo = spec.algo.to_ascii_lowercase();
     let mut file = tokio::fs::File::open(path).await?;

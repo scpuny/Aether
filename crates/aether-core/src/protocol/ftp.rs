@@ -1,7 +1,7 @@
 use crate::error::{AetherError, Result};
 use crate::model::{ProbeResult, Protocol};
 use crate::protocol::DownloadContext;
-use crate::util::{filename_from_url, verify_checksum};
+use crate::util::{filename_from_url, finalize_part_file, verify_checksum};
 use futures_util::io::AsyncReadExt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -118,11 +118,8 @@ macro_rules! ftp_transfer {
         let _ = ftp.quit().await;
 
         let final_path = PathBuf::from(&ctx.task.save_path);
-        if let Some(parent) = final_path.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
         let tmp_path = final_path.with_extension("aether-tmp");
-        tokio::fs::copy(&part_file, &tmp_path).await?;
+        finalize_part_file(&part_file, &tmp_path).await?;
         if let Some(checksum) = &ctx.task.checksum {
             verify_checksum(&tmp_path, checksum).await?;
         }

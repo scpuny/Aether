@@ -50,7 +50,22 @@ pub fn run() -> anyhow::Result<()> {
 
     let engine = Engine::new(&data_dir)?;
     let (ipc, _ipc_handle) = rt.block_on(ipc::start_ipc(engine.clone()))?;
-    std::fs::write(data_dir.join("ipc.json"), serde_json::to_vec_pretty(&ipc)?)?;
+    let ipc_path = data_dir.join("ipc.json");
+    let ipc_json = serde_json::to_vec_pretty(&ipc)?;
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&ipc_path)?;
+        file.write_all(&ipc_json)?;
+    }
+    #[cfg(not(unix))]
+    std::fs::write(&ipc_path, ipc_json)?;
     engine.start();
 
     tauri::Builder::default()
@@ -146,7 +161,7 @@ pub fn run() -> anyhow::Result<()> {
             commands::get_settings,
             commands::update_settings,
             commands::get_app_info,
-            commands::get_browser_integration_report,
+            commands::install_browser_integration,
             commands::open_file,
             commands::show_in_folder,
             commands::pick_directory,
