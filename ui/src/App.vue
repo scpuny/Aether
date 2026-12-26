@@ -136,12 +136,6 @@ function formatBytes(bytes) {
   return `${i === 0 ? Math.round(v) : v.toFixed(2)} ${units[i]}`
 }
 
-// formatBytes() never exceeds 10 characters ("1023.99 KB"), so padStart keeps
-// live counters at a constant width with tabular numerals + white-space: pre.
-function formatBytesFixed(bytes, width = 10) {
-  return formatBytes(bytes).padStart(width, ' ')
-}
-
 function formatAxis(bytes) {
   if (!bytes || bytes <= 0) return '0'
   const units = ['B', 'KB', 'MB', 'GB']
@@ -430,10 +424,10 @@ const chartPath = computed(() => {
 })
 
 const statCards = computed(() => [
-  { label: '进行中的任务', tag: 'ACTIVE', value: String(stats.value.running).padStart(10, ' '), unit: '', tone: 'blue', icon: 'download', ratio: Math.min(100, stats.value.running * 25) },
-  { label: '已完成下载', tag: 'DONE', value: String(stats.value.completed).padStart(10, ' '), unit: '', tone: 'green', icon: 'check', ratio: Math.min(100, stats.value.completed * 25) },
-  { label: '当前总速度', tag: 'RATE', value: formatBytesFixed(stats.value.speed), unit: '/s', tone: 'purple', icon: 'bolt', ratio: Math.min(100, (stats.value.speed / (32 * 1048576)) * 100) },
-  { label: '累计传输数据量', tag: 'TOTAL', value: formatBytesFixed(stats.value.downloaded), unit: '', tone: 'cyan', icon: 'layers', ratio: 100 }
+  { label: '进行中的任务', tag: 'ACTIVE', value: stats.value.running, unit: '', tone: 'blue', icon: 'download', ratio: Math.min(100, stats.value.running * 25) },
+  { label: '已完成下载', tag: 'DONE', value: stats.value.completed, unit: '', tone: 'green', icon: 'check', ratio: Math.min(100, stats.value.completed * 25) },
+  { label: '当前总速度', tag: 'RATE', value: formatBytes(stats.value.speed), unit: '/s', tone: 'purple', icon: 'bolt', ratio: Math.min(100, (stats.value.speed / (32 * 1048576)) * 100) },
+  { label: '累计传输数据量', tag: 'TOTAL', value: formatBytes(stats.value.downloaded), unit: '', tone: 'cyan', icon: 'layers', ratio: 100 }
 ])
 
 function bindChartObserver() {
@@ -606,7 +600,7 @@ onUnmounted(() => {
                 <div class="stat-icon"><svg><use :href="'#i-' + c.icon"/></svg></div>
                 <span class="stat-tag">{{ c.tag }}</span>
               </div>
-              <div class="stat-value num">{{ c.value }}<span v-if="c.unit" class="stat-unit">{{ c.unit }}</span></div>
+              <div class="stat-value num"><span class="fixed-metric">{{ c.value }}</span><span v-if="c.unit" class="stat-unit">{{ c.unit }}</span></div>
               <div class="stat-label">{{ c.label }}</div>
               <div class="stat-bar"><i :style="{ width: c.ratio + '%' }"></i></div>
             </div>
@@ -619,8 +613,8 @@ onUnmounted(() => {
                 <span class="speed-sub">500ms 采样 · 24s 窗口 · 同轴对比</span>
               </div>
               <div class="speed-header-right">
-                <span class="speed-current num fixed-metric">{{ formatBytesFixed(totalSpeed) }}<small>/s</small></span>
-                <span class="speed-peak num fixed-metric">峰值 {{ formatBytesFixed(chartPath.max) }}/s</span>
+                <span class="speed-current num fixed-metric">{{ formatBytes(totalSpeed) }}<small>/s</small></span>
+                <span class="speed-peak num fixed-metric">峰值 {{ formatBytes(chartPath.max) }}/s</span>
                 <button class="btn-icon" :title="chartExpanded ? '收起图表' : '展开图表'" @click="chartExpanded = !chartExpanded">
                   <svg><use :href="chartExpanded ? '#i-collapse' : '#i-expand'"/></svg>
                 </button>
@@ -661,12 +655,12 @@ onUnmounted(() => {
               </svg>
             </div>
             <div class="chart-legend">
-              <span class="legend-item"><i class="lg-swatch aether"></i>Aether 下载 <b class="num fixed-metric">{{ formatBytesFixed(totalSpeed) }}/s</b></span>
+              <span class="legend-item"><i class="lg-swatch aether"></i>Aether 下载 <b class="num fixed-metric">{{ formatBytes(totalSpeed) }}/s</b></span>
               <button class="legend-item" :class="{ muted: !showNetRx }" title="点击显示或隐藏本机下载曲线" @click="showNetRx = !showNetRx">
-                <i class="lg-swatch rx"></i>本机下载 <b class="num fixed-metric">{{ formatBytesFixed(netRxSpeed) }}/s</b>
+                <i class="lg-swatch rx"></i>本机下载 <b class="num fixed-metric">{{ formatBytes(netRxSpeed) }}/s</b>
               </button>
               <button class="legend-item" :class="{ muted: !showNetTx }" title="点击显示或隐藏本机上传曲线" @click="showNetTx = !showNetTx">
-                <i class="lg-swatch tx"></i>本机上传 <b class="num fixed-metric">{{ formatBytesFixed(netTxSpeed) }}/s</b>
+                <i class="lg-swatch tx"></i>本机上传 <b class="num fixed-metric">{{ formatBytes(netTxSpeed) }}/s</b>
               </button>
             </div>
           </section>
@@ -749,8 +743,8 @@ onUnmounted(() => {
                   <span class="status-dot" :class="task.status"></span>
                   <span>{{ statusText[task.status] || task.status }}</span>
                 </div>
-                <div class="task-speed num fixed-metric">{{ formatBytesFixed(task.downloaded_bytes) }} / {{ task.total_bytes ? formatBytesFixed(task.total_bytes) : '未知大小' }}</div>
-                <div class="task-speed num fixed-metric">{{ task.status === 'running' ? formatBytesFixed(task.speed_bps) + '/s' + (eta(task) ? ' · 剩余 ' + eta(task) : '') : String(task.connections || 1).padStart(2, ' ') + ' 连接' }}</div>
+                <div class="task-speed num fixed-metric">{{ formatBytes(task.downloaded_bytes) }} / {{ task.total_bytes ? formatBytes(task.total_bytes) : '未知大小' }}</div>
+                <div class="task-speed num fixed-metric">{{ task.status === 'running' ? formatBytes(task.speed_bps) + '/s' + (eta(task) ? ' · 剩余 ' + eta(task) : '') : (task.connections || 1) + ' 连接' }}</div>
               </div>
               <div class="task-actions">
                 <button v-if="task.status === 'running' || task.status === 'queued'" class="btn-icon" title="暂停" @click.stop="runCommand('pause_task', task.id)"><svg><use href="#i-pause"/></svg></button>
@@ -925,11 +919,11 @@ onUnmounted(() => {
           <div class="task-name" style="font-size: 15px">{{ detailTask.filename }}</div>
         </div>
         <div class="detail-grid">
-          <div class="detail-item"><span class="detail-key">状态</span><span class="detail-val fixed-metric">{{ statusText[detailTask.status] }} · {{ String(pct(detailTask)).padStart(3, ' ') }}%</span></div>
+          <div class="detail-item"><span class="detail-key">状态</span><span class="detail-val">{{ statusText[detailTask.status] }} · <span class="fixed-metric detail-pct">{{ pct(detailTask) }}%</span></span></div>
           <div class="detail-item"><span class="detail-key">原始链接</span><span class="detail-val">{{ maskUrl(detailTask.url) }} <button class="btn-icon" @click="copyText(maskUrl(detailTask.url))"><svg><use href="#i-copy"/></svg></button></span></div>
           <div class="detail-item"><span class="detail-key">保存路径</span><span class="detail-val code-chip">{{ detailTask.save_path }}</span></div>
-          <div class="detail-item"><span class="detail-key">已下载 / 总大小</span><span class="detail-val num fixed-metric">{{ formatBytesFixed(detailTask.downloaded_bytes) }} / {{ detailTask.total_bytes ? formatBytesFixed(detailTask.total_bytes) : '未知' }}</span></div>
-          <div class="detail-item"><span class="detail-key">实时速度</span><span class="detail-val num fixed-metric">{{ formatBytesFixed(detailTask.speed_bps) }}/s</span></div>
+          <div class="detail-item"><span class="detail-key">已下载 / 总大小</span><span class="detail-val num fixed-metric">{{ formatBytes(detailTask.downloaded_bytes) }} / {{ detailTask.total_bytes ? formatBytes(detailTask.total_bytes) : '未知' }}</span></div>
+          <div class="detail-item"><span class="detail-key">实时速度</span><span class="detail-val num fixed-metric">{{ formatBytes(detailTask.speed_bps) }}/s</span></div>
           <div class="detail-item"><span class="detail-key">连接数 / 重试次数</span><span class="detail-val num">{{ detailTask.connections }} / {{ detailTask.retries }}</span></div>
           <div class="detail-item"><span class="detail-key">来源</span><span class="detail-val">{{ detailTask.source || '手动添加' }}</span></div>
           <div v-if="detailTask.checksum" class="detail-item"><span class="detail-key">校验</span><span class="detail-val">{{ detailTask.checksum.algo }} : {{ detailTask.checksum.expected }}</span></div>
