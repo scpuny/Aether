@@ -95,16 +95,21 @@ pub async fn probe_with_options(
         .send()
         .await?;
 
-    if resp.status() == StatusCode::METHOD_NOT_ALLOWED
-        || resp.status() == StatusCode::NOT_IMPLEMENTED
-        || resp.status() == StatusCode::FORBIDDEN
-    {
+    // Some servers reject HEAD (405/501/403/404). A 404 HEAD response still carries
+    // Content-Length: 0, which must not be mistaken for the file size.
+    if !resp.status().is_success() {
         resp = client
             .get(url.clone())
             .headers(extra)
             .header(RANGE, "bytes=0-0")
             .send()
             .await?;
+    }
+    if !resp.status().is_success() {
+        return Err(crate::error::AetherError::Protocol(format!(
+            "HTTP probe failed with status {}",
+            resp.status()
+        )));
     }
 
     let headers = resp.headers().clone();
