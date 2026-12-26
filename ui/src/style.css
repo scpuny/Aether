@@ -287,6 +287,21 @@ body { background: transparent; }
 .chart-axis-line { stroke: var(--border-strong); stroke-width: 1; }
 .chart-axis-text { font-size: 10px; fill: var(--text-muted); font-variant-numeric: tabular-nums; }
 .chart-dot { fill: #38bdf8; stroke: rgba(255,255,255,0.92); stroke-width: 2; }
+.chart-dot-rx { fill: var(--success); stroke: rgba(255,255,255,0.92); stroke-width: 1.5; }
+.chart-dot-tx { fill: var(--warning); stroke: rgba(255,255,255,0.92); stroke-width: 1.5; }
+.chart-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 6px 2px 2px; }
+.legend-item {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 620; color: var(--text-secondary);
+  transition: opacity .18s ease;
+}
+.legend-item b { font-weight: 740; color: var(--text); }
+.legend-item.muted { opacity: 0.42; }
+button.legend-item:hover { opacity: 0.78; }
+.lg-swatch { width: 14px; height: 3px; border-radius: 99px; display: inline-block; }
+.lg-swatch.aether { background: var(--primary); }
+.lg-swatch.rx { background: var(--success); }
+.lg-swatch.tx { background: var(--warning); background-image: repeating-linear-gradient(90deg, var(--warning) 0 4px, transparent 4px 7px); }
 
 /* Dashboard overview */
 .overview-card {

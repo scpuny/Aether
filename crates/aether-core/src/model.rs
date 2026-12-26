@@ -149,7 +149,13 @@ pub enum EngineEvent {
     TaskUpdated { task: DownloadTask },
     TaskRemoved { id: String },
     SettingsChanged { settings: EngineSettings },
-    SpeedSample { total_speed_bps: u64 },
+    SpeedSample {
+        total_speed_bps: u64,
+        #[serde(default)]
+        net_rx_bps: u64,
+        #[serde(default)]
+        net_tx_bps: u64,
+    },
     Log { level: String, message: String },
 }
 

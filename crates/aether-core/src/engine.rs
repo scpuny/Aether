@@ -1,6 +1,7 @@
 use crate::db::Store;
 use crate::error::{AetherError, Result};
 use crate::model::{DownloadTask, EngineEvent, EngineSettings, NewTaskRequest, Protocol, TaskStatus};
+use crate::netmon::{NetMonitor, NetRate};
 use crate::protocol::{DownloadContext, TaskControl};
 use crate::util::{filename_from_url, unique_path, RateLimiter};
 use chrono::Utc;
@@ -27,6 +28,8 @@ struct Inner {
     window_bytes: Mutex<HashMap<String, u64>>,
     /// Latest in-memory downloaded byte count, keyed by task id.
     progress: Mutex<HashMap<String, u64>>,
+    /// Host network interface counter sampler.
+    netmon: Mutex<NetMonitor>,
 }
 
 #[derive(Clone)]
@@ -52,6 +55,7 @@ impl Engine {
                 active: Mutex::new(HashSet::new()),
                 window_bytes: Mutex::new(HashMap::new()),
                 progress: Mutex::new(HashMap::new()),
+                netmon: Mutex::new(NetMonitor::new()),
             }),
         })
     }
@@ -289,6 +293,12 @@ impl Engine {
             loop {
                 ticker.tick().await;
                 let elapsed = SAMPLE_INTERVAL.as_secs_f64();
+                let net = tokio::task::spawn_blocking({
+                    let engine = engine.clone();
+                    move || engine.inner.netmon.lock().sample()
+                })
+                .await
+                .unwrap_or(NetRate::default());
                 let window = {
                     let mut w = engine.inner.window_bytes.lock();
                     std::mem::take(&mut *w)
@@ -315,7 +325,11 @@ impl Engine {
                     }
                     engine.emit(EngineEvent::TaskUpdated { task: task.clone() });
                 }
-                engine.emit(EngineEvent::SpeedSample { total_speed_bps: total_speed });
+                engine.emit(EngineEvent::SpeedSample {
+                    total_speed_bps: total_speed,
+                    net_rx_bps: net.rx_bps,
+                    net_tx_bps: net.tx_bps,
+                });
             }
         });
         self.schedule();

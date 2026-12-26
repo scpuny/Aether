@@ -117,7 +117,12 @@ if (isMockMode) {
       total += speed
       return { ...t, downloaded_bytes: next, speed_bps: speed, status: next >= (t.total_bytes || Infinity) ? 'completed' : 'running' }
     })
-    mockEmit({ type: 'speed_sample', total_speed_bps: total })
+    mockEmit({
+      type: 'speed_sample',
+      total_speed_bps: total,
+      net_rx_bps: Math.round(total * 1.8 + 120_000),
+      net_tx_bps: Math.round(80_000 + Math.random() * 300_000)
+    })
     for (const t of mockTasks) {
       if (t.status === 'running') mockEmit({ type: 'task_updated', task: t })
     }

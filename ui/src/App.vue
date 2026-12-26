@@ -15,7 +15,13 @@ const appInfo = ref(null)
 const view = ref('dashboard')
 const search = ref('')
 const speedHistory = ref(Array(48).fill(0))
+const netRxHistory = ref(Array(48).fill(0))
+const netTxHistory = ref(Array(48).fill(0))
+const showNetRx = ref(true)
+const showNetTx = ref(true)
 const totalSpeed = ref(0)
+const netRxSpeed = ref(0)
+const netTxSpeed = ref(0)
 const showNewModal = ref(false)
 const detailTask = ref(null)
 const toasts = ref([])
@@ -341,8 +347,12 @@ function onEngineEvent({ payload }) {
       applyTheme(payload.settings.theme)
       break
     case 'speed_sample':
-      totalSpeed.value = payload.total_speed_bps
-      speedHistory.value = [...speedHistory.value.slice(1), payload.total_speed_bps]
+      totalSpeed.value = payload.total_speed_bps || 0
+      netRxSpeed.value = payload.net_rx_bps || 0
+      netTxSpeed.value = payload.net_tx_bps || 0
+      speedHistory.value = [...speedHistory.value.slice(1), totalSpeed.value]
+      netRxHistory.value = [...netRxHistory.value.slice(1), netRxSpeed.value]
+      netTxHistory.value = [...netTxHistory.value.slice(1), netTxSpeed.value]
       break
   }
 }
@@ -361,25 +371,7 @@ function niceCeil(v) {
   return nice * base
 }
 
-const chartPath = computed(() => {
-  const data = speedHistory.value
-  const W = chartWidth.value
-  const H = chartExpanded.value ? 210 : 128
-  const pad = { l: 58, r: 16, t: 12, b: 28 }
-  const pw = Math.max(10, W - pad.l - pad.r)
-  const ph = H - pad.t - pad.b
-  const max = niceCeil(Math.max(...data, 0))
-  const baseY = pad.t + ph
-
-  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => ({
-    y: baseY - ph * r,
-    label: formatAxis(max * r)
-  }))
-  const xTicks = [0, 1 / 3, 2 / 3, 1].map((r) => ({
-    x: pad.l + pw * r,
-    label: r === 1 ? '现在' : `-${Math.round(24 * (1 - r))}s`
-  }))
-
+function buildSeries(data, max, pad, pw, ph, baseY) {
   const pts = data.map((v, i) => [
     pad.l + (i / (data.length - 1)) * pw,
     baseY - Math.min(1, v / max) * ph
@@ -391,8 +383,40 @@ const chartPath = computed(() => {
     const cx = ((x0 + x1) / 2).toFixed(1)
     line += ` C${cx},${y0.toFixed(1)} ${cx},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`
   }
-  const area = `${line} L${pts[pts.length - 1][0].toFixed(1)},${baseY} L${pts[0][0].toFixed(1)},${baseY} Z`
-  return { W, H, pad, max, baseY, yTicks, xTicks, line, area, last: pts[pts.length - 1] }
+  return { line, last: pts[pts.length - 1] }
+}
+
+const chartPath = computed(() => {
+  const data = speedHistory.value
+  const rx = showNetRx.value ? netRxHistory.value : null
+  const tx = showNetTx.value ? netTxHistory.value : null
+  const W = chartWidth.value
+  const H = chartExpanded.value ? 210 : 128
+  const pad = { l: 58, r: 16, t: 12, b: 28 }
+  const pw = Math.max(10, W - pad.l - pad.r)
+  const ph = H - pad.t - pad.b
+  const max = niceCeil(Math.max(...data, ...(rx || [0]), ...(tx || [0]), 0))
+  const baseY = pad.t + ph
+
+  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => ({
+    y: baseY - ph * r,
+    label: formatAxis(max * r)
+  }))
+  const xTicks = [0, 1 / 3, 2 / 3, 1].map((r) => ({
+    x: pad.l + pw * r,
+    label: r === 1 ? '现在' : `-${Math.round(24 * (1 - r))}s`
+  }))
+
+  const aether = buildSeries(data, max, pad, pw, ph, baseY)
+  const area = `${aether.line} L${aether.last[0].toFixed(1)},${baseY} L${pad.l.toFixed(1)},${baseY} Z`
+  const rxSeries = rx ? buildSeries(rx, max, pad, pw, ph, baseY) : null
+  const txSeries = tx ? buildSeries(tx, max, pad, pw, ph, baseY) : null
+  return {
+    W, H, pad, max, baseY, yTicks, xTicks,
+    line: aether.line, area, last: aether.last,
+    netRxLine: rxSeries?.line || '', netRxLast: rxSeries?.last || null,
+    netTxLine: txSeries?.line || '', netTxLast: txSeries?.last || null
+  }
 })
 
 const statCards = computed(() => [
@@ -581,8 +605,8 @@ onUnmounted(() => {
           <section class="speed-card">
             <div class="speed-header">
               <div>
-                <span class="speed-title">实时吞吐曲线</span>
-                <span class="speed-sub">500ms 采样 · 24s 窗口</span>
+                <span class="speed-title">实时吞吐与本机网速曲线</span>
+                <span class="speed-sub">500ms 采样 · 24s 窗口 · 同轴对比</span>
               </div>
               <div class="speed-header-right">
                 <span class="speed-current num">{{ formatBytes(totalSpeed) }}<small>/s</small></span>
@@ -617,8 +641,23 @@ onUnmounted(() => {
                   :text-anchor="i === 0 ? 'start' : (i === 3 ? 'end' : 'middle')" class="chart-axis-text">{{ t.label }}</text>
                 <path :d="chartPath.area" fill="url(#velocity)"/>
                 <path :d="chartPath.line" fill="none" stroke="url(#stroke)" stroke-width="2.5" stroke-linecap="round"/>
+                <path v-if="chartPath.netRxLine" :d="chartPath.netRxLine" fill="none" stroke="var(--success)"
+                  stroke-width="2" stroke-linecap="round" stroke-opacity="0.92"/>
+                <path v-if="chartPath.netTxLine" :d="chartPath.netTxLine" fill="none" stroke="var(--warning)"
+                  stroke-width="1.8" stroke-dasharray="5 4" stroke-linecap="round" stroke-opacity="0.92"/>
                 <circle v-if="totalSpeed > 0" :cx="chartPath.last[0]" :cy="chartPath.last[1]" r="4" class="chart-dot"/>
+                <circle v-if="showNetRx && chartPath.netRxLast" :cx="chartPath.netRxLast[0]" :cy="chartPath.netRxLast[1]" r="3" class="chart-dot-rx"/>
+                <circle v-if="showNetTx && chartPath.netTxLast" :cx="chartPath.netTxLast[0]" :cy="chartPath.netTxLast[1]" r="3" class="chart-dot-tx"/>
               </svg>
+            </div>
+            <div class="chart-legend">
+              <span class="legend-item"><i class="lg-swatch aether"></i>Aether 下载 <b class="num">{{ formatBytes(totalSpeed) }}/s</b></span>
+              <button class="legend-item" :class="{ muted: !showNetRx }" title="点击显示或隐藏本机下载曲线" @click="showNetRx = !showNetRx">
+                <i class="lg-swatch rx"></i>本机下载 <b class="num">{{ formatBytes(netRxSpeed) }}/s</b>
+              </button>
+              <button class="legend-item" :class="{ muted: !showNetTx }" title="点击显示或隐藏本机上传曲线" @click="showNetTx = !showNetTx">
+                <i class="lg-swatch tx"></i>本机上传 <b class="num">{{ formatBytes(netTxSpeed) }}/s</b>
+              </button>
             </div>
           </section>
 
