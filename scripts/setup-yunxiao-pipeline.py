@@ -14,9 +14,12 @@
   YUNXIAO_ORG_ID            企业 ID，默认从 CodeUp 地址提取 648a63d7b44b3d9a1d167e18
   YUNXIAO_API_DOMAIN        接入域名，默认 openapi-rdc.aliyuncs.com（中心版）
   YUNXIAO_REGION            设为 1 使用 Region 版（路径不带 organizations/{orgId}）
-  YUNXIAO_SERVICE_CONNECTION_ID  手动指定服务连接 ID，跳过自动查询
+  YUNXIAO_SERVICE_CONNECTION_ID  手动指定服务连接 UUID，跳过自动查询
   PIPELINE_NAME             流水线名称，默认「Aether 同步到 GitHub」
-  GITHUB_TOKEN              GitHub PAT；提供则自动建加密变量组（ gh 可由你自行在 UI 填写，无需传此值）
+  PIPELINE_ID               直接更新指定流水线 ID（例如已有的「Aether代码推送流程」=5493652）
+  YUNXIAO_CREATE_VARIABLE_GROUP  设为 1 时额外创建加密变量组并注入 variableGroups（默认关闭，
+                                 因为私密 GITHUB_TOKEN 直接配置为流水线「变量和缓存」字符变量更稳妥）
+  GITHUB_TOKEN              GitHub PAT；仅在 YUNXIAO_CREATE_VARIABLE_GROUP=1 时使用
   --dry-run                 只打印将要提交的 YAML，不调用写接口
 """
 
@@ -42,7 +45,9 @@ ORG_ID = os.environ.get("YUNXIAO_ORG_ID", DEFAULT_ORG_ID)
 DOMAIN = os.environ.get("YUNXIAO_API_DOMAIN", DEFAULT_DOMAIN).strip().rstrip("/")
 TOKEN = os.environ.get("YUNXIAO_TOKEN", "").strip()
 PIPELINE_NAME = os.environ.get("PIPELINE_NAME", DEFAULT_PIPELINE_NAME)
+PIPELINE_ID = os.environ.get("PIPELINE_ID", "").strip()
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "").strip()
+VG_NAME = "Aether GitHub Sync"
 
 
 def api(method, path, query=None, body=None):
@@ -73,10 +78,10 @@ def base_path():
 
 
 def find_service_connection():
-    """查询 CodeUp 服务连接 ID；多个时取第一个，可用环境变量覆盖。"""
+    """查询 CodeUp 服务连接 UUID（YAML 中 certificate.serviceConnection 用的是 uuid 而非数字 id）。"""
     override = os.environ.get("YUNXIAO_SERVICE_CONNECTION_ID", "").strip()
     if override:
-        print(f"使用指定的服务连接 ID: {override}")
+        print(f"使用指定的服务连接 UUID: {override}")
         return override
     res = api("GET", f"{base_path()}/serviceConnections", {"serviceConnectionType": "codeup"})
     # 中心版可能返回 {"serviceConnections": [...]}，Region 版直接返回 [...]
@@ -88,18 +93,31 @@ def find_service_connection():
         )
     if len(items) > 1:
         print(f"检测到 {len(items)} 个 CodeUp 服务连接，使用第一个："
-              f"{items[0].get('name', '')} (id={items[0].get('id')})")
-    sc_id = items[0].get("id")
+              f"{items[0].get('name', '')} (uuid={items[0].get('uuid')})")
+    sc_id = items[0].get("uuid") or items[0].get("id")
     if sc_id is None:
-        raise SystemExit(f"服务连接返回缺少 id 字段：{items[0]}")
+        raise SystemExit(f"服务连接返回缺少 uuid/id 字段：{items[0]}")
     return str(sc_id)
 
 
+def find_variable_group():
+    res = api("GET", f"{base_path()}/variableGroups")
+    items = res.get("variableGroups", []) if isinstance(res, dict) else (res or [])
+    for it in items:
+        if it.get("name") == VG_NAME:
+            return str(it.get("id") or it.get("variableGroupId"))
+    return None
+
+
 def create_or_update_variable_group():
-    """用加密变量组承载 GITHUB_TOKEN，返回变量组 ID。"""
-    variables = [{"isEncrypted": True, "name": "GITHUB_TOKEN", "value": GITHUB_TOKEN}]
-    query = {"name": "Aether GitHub Sync", "variables": json.dumps(variables, ensure_ascii=False)}
+    """用加密变量组承载 GITHUB_TOKEN，返回变量组 ID；同名已存在则先删后建以更新令牌。"""
     path = f"{base_path()}/variableGroups"
+    old_id = find_variable_group()
+    if old_id:
+        api("DELETE", f"{path}/{old_id}")
+        print(f"已删除旧的同名变量组：{VG_NAME} (id={old_id})")
+    variables = [{"isEncrypted": True, "name": "GITHUB_TOKEN", "value": GITHUB_TOKEN}]
+    query = {"name": VG_NAME, "variables": json.dumps(variables, ensure_ascii=False)}
     res = api("POST", path, query)
     if isinstance(res, dict):
         vg_id = res.get("id") or res.get("variableGroupId")
@@ -134,7 +152,7 @@ def main():
         content = content.replace(PLACEHOLDER, sc_id)
         print(f"服务连接 ID 已填入：{sc_id}")
 
-    if GITHUB_TOKEN:
+    if GITHUB_TOKEN and os.environ.get("YUNXIAO_CREATE_VARIABLE_GROUP") == "1":
         if DRY_RUN:
             vg_id = "<variable-group-id>"
         else:
@@ -143,8 +161,11 @@ def main():
                                   f"variableGroups: [{vg_id}]\nname: Aether 同步到 GitHub", 1)
         print(f"加密变量组已创建并引用：{vg_id}")
     else:
-        print("未提供 GITHUB_TOKEN：创建后请在云效流水线「变量和缓存 > 字符变量」"
-              "新增私密变量 GITHUB_TOKEN（GitHub PAT）")
+        print("私密变量 GITHUB_TOKEN 请在云效流水线「变量和缓存 > 字符变量」新建并开启私密模式"
+              "（GitHub PAT，需 repo + workflow 权限）；OpenAPI 更新流水线 YAML 会保留该变量。")
+
+    if PIPELINE_NAME != DEFAULT_PIPELINE_NAME:
+        content = content.replace(f"name: {DEFAULT_PIPELINE_NAME}", f"name: {PIPELINE_NAME}", 1)
 
     if DRY_RUN:
         print("\n=== 将要提交的流水线 YAML（dry-run）===")
@@ -152,7 +173,7 @@ def main():
         return
 
     payload = {"name": PIPELINE_NAME, "content": content}
-    existing = find_pipeline()
+    existing = PIPELINE_ID or find_pipeline()
     if existing:
         api("PUT", f"{base_path()}/pipelines/{existing}", body=payload)
         print(f"流水线已更新：{PIPELINE_NAME} (id={existing})")
