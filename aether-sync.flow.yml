@@ -8,7 +8,8 @@
 #            再「导出 YAML」查看真实 serviceConnection ID
 #   2. 在流水线「变量和缓存 > 字符变量」新增私密变量 GITHUB_TOKEN（GitHub PAT）
 #      公开仓库勾选 public_repo，私有仓库勾选 repo；开启「私密模式」
-# 触发：push 到 main；脚本内还会校验 CI_COMMIT_REF_NAME=main，非 main 自动跳过
+# 触发：仅 push 到 main（branchesFilter 限定）；脚本内还会二次校验 CI_COMMIT_REF_NAME=main，
+#       dev 等其他分支既不触发本流水线，也不会推送到 GitHub
 
 name: Aether 同步到 GitHub
 
@@ -18,6 +19,7 @@ sources:
     name: Aether (CodeUp)
     endpoint: https://codeup.aliyun.com/648a63d7b44b3d9a1d167e18/Aether.git
     branch: main
+    branchesFilter: '^main$'
     triggerEvents:
       - push
     certificate:

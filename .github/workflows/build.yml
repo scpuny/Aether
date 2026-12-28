@@ -1,3 +1,4 @@
+# 由云效同步到 GitHub main 后触发：三平台 Release 构建 + 浏览器扩展 zip 打包
 name: Build Aether
 
 on:
