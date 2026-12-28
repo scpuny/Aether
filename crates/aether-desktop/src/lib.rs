@@ -99,6 +99,26 @@ pub fn run() -> anyhow::Result<()> {
             .shadow(true)
             .build()?;
 
+            // Prevent the native green traffic light from entering macOS full
+            // screen (Spaces transition), which is inconsistent with double-click
+            // titlebar maximization and can leave the old window frame visible
+            // during the transition. Without FullScreenPrimary, AppKit's green
+            // button performs the same smooth zoom() maximize/restore as
+            // double-clicking the titlebar.
+            #[cfg(target_os = "macos")]
+            {
+                use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+                if let Some(window) = app.get_webview_window("main") {
+                    if let Ok(ptr) = window.ns_window() {
+                        let ns_window = unsafe { &*(ptr as *mut NSWindow) };
+                        let mut behavior = ns_window.collectionBehavior();
+                        behavior.remove(NSWindowCollectionBehavior::FullScreenPrimary);
+                        behavior.insert(NSWindowCollectionBehavior::FullScreenNone);
+                        ns_window.setCollectionBehavior(behavior);
+                    }
+                }
+            }
+
             #[cfg(not(target_os = "macos"))]
             tauri::WebviewWindowBuilder::new(
                 app,
