@@ -103,10 +103,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          find target/release/bundle crates/aether-desktop/target/release/bundle -type f 2>/dev/null \
-            \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
-               -o -name '*.dmg' -o -name '*.msi' -o -name '*.exe' \) \
-            -exec cp {} dist/ \;
+          for root in target/release/bundle crates/aether-desktop/target/release/bundle; do
+            [ -d "$root" ] || continue
+            find "$root" -type f \
+              \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
+                 -o -name '*.dmg' -o -name '*.msi' -o -name '*.exe' \) \
+              -exec cp {} dist/ \;
+          done
           for f in target/release/aether-native-host target/release/aether-native-host.exe; do
             [ -f "$f" ] && cp "$f" dist/
           done

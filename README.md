@@ -109,7 +109,7 @@ cargo build --release --workspace
 
 > 若前端构建时遇到 `vite emptyOutDir` 被环境变量拦截，可在构建命令前加 `NODE_OPTIONS=` 清空该变量。
 
-生成系统安装包（`.deb` / `.AppImage` / `.dmg` / `.msi` 等）：
+生成系统安装包（Linux `.deb` / `.rpm` / `.AppImage`，macOS `.dmg`，Windows `.msi` / `.nsis`）：
 
 ```bash
 cargo tauri build
