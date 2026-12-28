@@ -1,4 +1,6 @@
-![Aether](assets/logo.png)
+<p align="center">
+  <img src="assets/logo.png" alt="Aether" width="112" height="112" />
+</p>
 
 <h1 align="center">Aether · 全能下载</h1>
 
