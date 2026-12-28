@@ -602,14 +602,14 @@ onUnmounted(() => {
   </svg>
 
   <div class="app-shell" :class="['platform-' + platform, { maximized }]">
-    <div class="titlebar" data-tauri-drag-region @dblclick="windowAction('toggle_maximize')">
+    <div class="titlebar" data-tauri-drag-region>
       <div class="titlebar-left" data-tauri-drag-region>
-        <div v-if="isMac" class="traffic-lights" @dblclick.stop>
+        <div v-if="isMac" class="traffic-lights" data-tauri-drag-region="false" @dblclick.stop>
           <button class="tl-btn tl-close" title="关闭" @click.stop="windowAction('close')"></button>
           <button class="tl-btn tl-min" title="最小化" @click.stop="windowAction('minimize')"></button>
           <button class="tl-btn tl-max" title="最大化" @click.stop="windowAction('toggle_maximize')"></button>
         </div>
-        <div class="titlebar-brand" data-tauri-drag-region>
+        <div class="titlebar-brand" data-tauri-drag-region="deep">
           <svg><use href="#i-logo"/></svg>
           <span>Aether</span>
           <span class="titlebar-sep">·</span>
