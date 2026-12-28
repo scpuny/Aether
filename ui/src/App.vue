@@ -28,6 +28,8 @@ const toasts = ref([])
 const maximized = ref(false)
 let unlisten = null
 let unlistenWindowState = null
+let unlistenUpdate = null
+let unlistenUpdateProgress = null
 
 const newUrls = ref('')
 const newFilename = ref('')
@@ -39,6 +41,10 @@ const checksumAlgo = ref('')
 const checksumValue = ref('')
 const submitting = ref(false)
 const browserReport = ref(null)
+const updateCheck = ref(null)
+const updateDismissed = ref(false)
+const updateBusy = ref(false)
+const updateProgress = ref(null)
 
 const navItems = [
   { key: 'dashboard', label: '仪表盘', icon: 'gauge', group: 'overview' },
@@ -63,6 +69,15 @@ const isTaskView = computed(() => view.value !== 'dashboard' && view.value !== '
 const platform = computed(() => appInfo.value?.os || 'linux')
 const isMac = computed(() => platform.value === 'macos')
 const isWindows = computed(() => platform.value === 'windows')
+const progressStageText = computed(() => ({
+  checking: '检查更新包…',
+  downloading: '下载更新包…',
+  installing: '正在安装…',
+  done: '安装完成，正在重启…'
+}[updateProgress.value?.stage] || '准备中…'))
+const progressLabel = computed(() =>
+  progressStageText.value + (updateProgress.value?.percent != null ? ` ${updateProgress.value.percent}%` : '')
+)
 
 const counts = computed(() => ({
   all: tasks.value.length,
@@ -231,6 +246,47 @@ async function chooseDownloadDir() {
     await saveSettings({ download_dir: picked })
   } catch (e) {
     toast(`选择目录失败：${e}`, 'error')
+  }
+}
+
+async function refreshUpdate() {
+  updateBusy.value = true
+  try {
+    updateCheck.value = await invoke('check_for_updates')
+    updateDismissed.value = false
+    if (updateCheck.value?.update) {
+      toast(`发现新版本 v${updateCheck.value.update.version}`, 'success')
+    } else {
+      toast('当前已是最新版本', 'success')
+    }
+  } catch (e) {
+    toast(`检查更新失败：${e}`, 'error')
+  } finally {
+    updateBusy.value = false
+  }
+}
+
+async function startUpdate() {
+  const info = updateCheck.value?.update
+  if (!info) return
+  if (isMockMode) {
+    toast('预览模式不执行真实安装，请在桌面端点击更新', 'error')
+    return
+  }
+  updateBusy.value = true
+  updateProgress.value = {
+    stage: 'downloading',
+    downloaded: 0,
+    total: info.size || null,
+    percent: 0
+  }
+  try {
+    await invoke('install_update', { info })
+  } catch (e) {
+    toast(`更新失败：${e}`, 'error')
+    updateProgress.value = null
+  } finally {
+    updateBusy.value = false
   }
 }
 
@@ -450,12 +506,21 @@ onMounted(async () => {
   unlistenWindowState = await listen('window-state', ({ payload }) => {
     if (payload && typeof payload.maximized === 'boolean') maximized.value = payload.maximized
   })
+  unlistenUpdate = await listen('update-available', ({ payload }) => {
+    if (payload) updateCheck.value = payload
+  })
+  unlistenUpdateProgress = await listen('update-progress', ({ payload }) => {
+    if (payload) updateProgress.value = payload
+  })
+  if (isMockMode) updateCheck.value = await invoke('check_for_updates')
   await nextTick()
   bindChartObserver()
 })
 onUnmounted(() => {
   if (unlisten) unlisten()
   if (unlistenWindowState) unlistenWindowState()
+  if (unlistenUpdate) unlistenUpdate()
+  if (unlistenUpdateProgress) unlistenUpdateProgress()
   if (chartObserver) chartObserver.disconnect()
 })
 </script>
@@ -593,6 +658,23 @@ onUnmounted(() => {
 
       <div class="content-scroll">
         <template v-if="isDashboard">
+          <section v-if="updateCheck?.update && !updateDismissed" class="update-banner">
+            <div class="update-banner-icon"><svg><use href="#i-download"/></svg></div>
+            <div class="update-banner-text">
+              <div class="update-banner-title">发现新版本 v{{ updateCheck.update.version }}</div>
+              <div class="update-banner-sub">当前 v{{ updateCheck.update.current_version }} · {{ updateCheck.update.asset_name }} · {{ updateCheck.update.channel === 'official' ? '已签名校验' : 'GitHub SHA-256 校验' }}</div>
+            </div>
+            <div class="update-banner-actions">
+              <button class="btn btn-primary btn-sm" :disabled="updateBusy" @click="startUpdate">立即更新</button>
+              <button class="btn btn-secondary btn-sm" @click="view = 'settings'; updateDismissed = true">查看详情</button>
+              <button class="btn-icon" title="忽略此提示" @click="updateDismissed = true"><svg><use href="#i-close"/></svg></button>
+            </div>
+            <div v-if="updateProgress" class="update-progress update-banner-progress">
+              <div class="update-progress-bar"><div class="update-progress-fill" :style="{ width: (updateProgress.percent || 0) + '%' }"></div></div>
+              <div class="update-progress-meta num"><span>{{ progressStageText }}</span><span class="fixed-metric">{{ formatBytes(updateProgress.downloaded) }} / {{ updateProgress.total ? formatBytes(updateProgress.total) : '未知大小' }}</span></div>
+            </div>
+          </section>
+
           <section class="stats-grid">
             <div v-for="c in statCards" :key="c.tag" class="stat-card" :class="'stat-' + c.tone">
               <div class="stat-card-glow"></div>
@@ -827,6 +909,26 @@ onUnmounted(() => {
                 <span class="browser-chip">Magnet · 扩展接口</span>
               </div>
               <p class="hint">所有协议共用统一的限速、暂停/恢复、SQLite 持久化与 SHA-256 / SHA-512 / MD5 校验管线。</p>
+            </div>
+
+            <div class="settings-card">
+              <div class="card-title"><svg><use href="#i-download"/></svg> 软件自动更新</div>
+              <div class="detail-grid">
+                <div class="detail-item"><span class="detail-key">当前版本</span><span class="detail-val">Aether v{{ appInfo?.version || '0.1.0' }}</span></div>
+                <div class="detail-item"><span class="detail-key">更新来源</span><span class="detail-val">github.com/scpuny/Aether Releases</span></div>
+                <div class="detail-item"><span class="detail-key">检查时间</span><span class="detail-val">{{ updateCheck?.checked_at ? updateCheck.checked_at.slice(0, 19).replace('T', ' ') : '尚未检查' }}</span></div>
+                <div class="detail-item"><span class="detail-key">状态</span><span class="detail-val">{{ updateProgress ? progressLabel : (updateCheck?.update ? '发现新版本 v' + updateCheck.update.version : '已是最新版本') }}</span></div>
+              </div>
+              <div v-if="updateCheck?.warning" class="update-warning">{{ updateCheck.warning }}</div>
+              <div v-if="updateCheck?.update && !updateProgress" class="update-notes">{{ (updateCheck.update.notes || '').slice(0, 420) || '版本更新已就绪，点击下方按钮安装。' }}</div>
+              <div v-if="updateProgress" class="update-progress">
+                <div class="update-progress-bar"><div class="update-progress-fill" :style="{ width: (updateProgress.percent || 0) + '%' }"></div></div>
+                <div class="update-progress-meta num"><span>{{ progressStageText }}</span><span class="fixed-metric">{{ formatBytes(updateProgress.downloaded) }} / {{ updateProgress.total ? formatBytes(updateProgress.total) : '未知大小' }}</span></div>
+              </div>
+              <div class="update-actions">
+                <button class="btn btn-secondary btn-sm" :disabled="updateBusy" @click="refreshUpdate">检查更新</button>
+                <button v-if="updateCheck?.update" class="btn btn-primary btn-sm" :disabled="updateBusy" @click="startUpdate">下载并安装 v{{ updateCheck.update.version }}</button>
+              </div>
             </div>
 
             <div class="settings-card">

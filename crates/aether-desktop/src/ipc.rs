@@ -35,6 +35,7 @@ pub async fn start_ipc(engine: Engine) -> anyhow::Result<(IpcInfo, tokio::task::
         .route("/enqueue", post(enqueue))
         .route("/tasks", get(tasks))
         .route("/settings", get(settings).post(update_settings))
+        .route("/update/check", get(update_check))
         .with_state(state);
 
     let handle = tokio::spawn(async move {
@@ -94,6 +95,16 @@ async fn settings(
         return Err(StatusCode::UNAUTHORIZED);
     }
     Ok(Json(state.0.settings()))
+}
+
+async fn update_check(
+    State(state): State<IpcState>,
+    headers: HeaderMap,
+) -> Result<Json<crate::updater::UpdateCheck>, StatusCode> {
+    if !authorized(&headers, &state.1) {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(Json(crate::updater::check_for_updates().await))
 }
 
 #[derive(Debug, Deserialize)]

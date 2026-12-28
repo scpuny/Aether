@@ -199,6 +199,26 @@ cargo test -p aether-core
 
 版本号如需发布次版本/主版本，可手动创建对应 tag（如 `v1.1.0`），后续自动 patch 递增会基于最大值继续。
 
+## 自动更新（OTA）
+
+桌面端启动 3 秒后自动检查 `https://github.com/scpuny/Aether` 的最新 Release，也可在「偏好设置 → 软件自动更新」手动检查。发现新版本时首页显示更新横幅，支持一键下载、校验、安装与重启；下载进度实时显示。
+
+采用双通道策略，按可靠性优先：
+
+| 通道 | 触发条件 | 更新清单 | 完整性校验 | 安装方式 |
+| --- | --- | --- | --- | --- |
+| 官方签名通道 | Release 中存在 `latest.json` 与 `.sig` | `releases/latest/download/latest.json` | minisign 公钥验签（签名绑定版本号，`requireSignedVersion: true`） | `tauri-plugin-updater` 自动安装并重启 |
+| GitHub 回退通道 | 尚无签名清单（如历史 Release） | GitHub Releases API `releases/latest` | 资产 `digest` 中的 SHA-256 摘要 | macOS DMG 挂载替换 / Windows NSIS/MSI 静默安装 / Linux AppImage 原地替换或 deb/rpm 提权安装 |
+
+启用官方签名通道需在 GitHub 仓库 **Settings → Secrets and variables → Actions** 配置：
+
+- `TAURI_SIGNING_PRIVATE_KEY`：Tauri updater 签名私钥内容（由 `npx @tauri-apps/cli signer generate` 生成，公钥已内置在 `crates/aether-desktop/tauri.conf.json` 的 `plugins.updater.pubkey`）。
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：私钥密码（若生成时留空可不配置）。
+
+配置后，`build.yml` 会在打 tag 时自动生成 `.sig` 签名文件与 macOS `Aether.app.tar.gz`，并由 `publish-updater-manifest` 任务汇总生成 `latest.json` 上传到该 Release。未配置私钥时 CI 仍正常构建原生安装包，桌面端自动使用 SHA-256 回退通道。
+
+> 私钥一旦丢失将无法为后续更新签名，请妥善保管；更换密钥对时必须同步更新 `tauri.conf.json` 中的公钥并重新发布。
+
 ## 已知限制
 
 - 浏览器自动接管适用于**页面触发的标准下载**；通过 `fetch` / XHR / Blob 在页面内生成再保存的下载，或需要动态 `Authorization` 令牌的直链，扩展拿不到对应请求头，会走浏览器兜底。

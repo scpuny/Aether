@@ -31,6 +31,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -45,6 +46,20 @@
     "linux": {
       "deb": {
         "depends": ["libwebkit2gtk-4.1-0", "libayatana-appindicator3-1"]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "active": true,
+      "dialog": false,
+      "requireSignedVersion": true,
+      "endpoints": [
+        "https://github.com/scpuny/Aether/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEU5RkE0MEU2MDAyMjgxREIKUldUYmdTSUE1a0Q2NlI2MG02RmtvOHgyZjFHTG93Tk8wOCtPaTlJemhWVGJaM25FUVlWU043dmQK",
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

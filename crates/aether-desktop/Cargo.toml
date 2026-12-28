@@ -15,13 +15,23 @@ tauri-build.workspace = true
 aether-core = { path = "../aether-core" }
 anyhow.workspace = true
 axum.workspace = true
+chrono.workspace = true
 dirs.workspace = true
+futures-util.workspace = true
+hex.workspace = true
 parking_lot.workspace = true
+reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tauri.workspace = true
+tauri-plugin-updater.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 url.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+base64 = "0.23"
+minisign-verify = "0.3"

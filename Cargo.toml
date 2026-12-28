@@ -31,6 +31,7 @@ sha2 = "0.10"
 suppaftp = { version = "6", features = ["async", "async-rustls"] }
 tauri = { version = "2", features = ["tray-icon", "devtools"] }
 tauri-build = "2"
+tauri-plugin-updater = "2.14"
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tokio-rustls = "0.26"

@@ -225,6 +225,25 @@ export async function invoke(command, args = {}) {
         chromium_extension_id: 'gejbmiiojgaomohidenfmichblbcgaak',
         firefox_extension_id: 'aether-downloader@xhmes.com'
       }
+    case 'check_for_updates':
+      return {
+        update: {
+          version: '1.0.9',
+          current_version: '0.1.0',
+          notes: '预览模式演示更新：多架构原生安装包、浏览器接管与实时仪表盘改进。',
+          published_at: '2026-12-28T05:59:46Z',
+          asset_name: 'Aether_1.0.9_aarch64.dmg',
+          size: 7886383,
+          sha256: null,
+          signature: null,
+          download_url: 'https://github.com/scpuny/Aether/releases/download/v1.0.9/Aether_1.0.9_aarch64.dmg',
+          channel: 'github'
+        },
+        checked_at: now(),
+        warning: '预览模式演示数据'
+      }
+    case 'install_update':
+      return null
     case 'pick_directory':
       return null
     default:

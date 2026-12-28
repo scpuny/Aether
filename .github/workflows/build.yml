@@ -104,22 +104,28 @@ jobs:
         shell: bash
         env:
           VER: ${{ github.ref_name }}
+          HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
           set -euo pipefail
           VER="${VER#v}"
-          python3 - "$VER" <<'PY'
+          python3 - "$VER" "$HAS_SIGNING_KEY" <<'PY'
           import json, re, sys
           from pathlib import Path
-          ver = sys.argv[1]
+          ver, has_key = sys.argv[1], sys.argv[2] == 'true'
           p = Path('crates/aether-desktop/tauri.conf.json')
           d = json.loads(p.read_text(encoding='utf-8'))
           d['version'] = ver
+          if not has_key:
+              # Tauri CLI requires the private key when createUpdaterArtifacts is true.
+              # Without the secret we still build native installers; OTA falls back to
+              # GitHub Releases API + SHA-256 verification.
+              d['bundle']['createUpdaterArtifacts'] = False
           p.write_text(json.dumps(d, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
           c = Path('Cargo.toml')
           s = c.read_text(encoding='utf-8')
           s = re.sub(r'(?m)^(version\s*=\s*)"[^"]+"', lambda m: m.group(1) + f'"{ver}"', s, count=1)
           c.write_text(s, encoding='utf-8')
-          print('Aligned version:', ver)
+          print('Aligned version:', ver, 'updater artifacts:', has_key)
           PY
 
       - name: Build Rust workspace (${{ matrix.target }})
@@ -132,6 +138,8 @@ jobs:
           TARGET: ${{ matrix.target }}
           BUNDLES: ${{ matrix.bundles }}
           OPTIONAL_BUNDLES: ${{ matrix.optional_bundles }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           npx --yes @tauri-apps/cli@^2 build --target "$TARGET" --bundles "$BUNDLES"
@@ -156,7 +164,8 @@ jobs:
             [ -d "$root" ] || continue
             find "$root" -type f \
               \( -name 'Aether*.deb' -o -name 'Aether*.rpm' -o -name 'Aether*.AppImage' \
-                 -o -name 'Aether*.dmg' -o -name 'Aether*.msi' -o -name 'Aether*.exe' \) \
+                 -o -name 'Aether*.dmg' -o -name 'Aether*.msi' -o -name 'Aether*.exe' \
+                 -o -name 'Aether*.sig' -o -name 'Aether.app.tar.gz' \) \
               -exec cp {} dist/ \;
           done
           for f in \
@@ -217,3 +226,86 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: gh release upload "$TAG" aether-browser-extension.zip --clobber
+
+  publish-updater-manifest:
+    name: Publish signed OTA manifest (latest.json)
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: aether-*
+          path: updater
+
+      - name: Generate latest.json from signed updater artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 - "$TAG" <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+
+          tag = sys.argv[1]
+          ver = tag.lstrip('v')
+          base = f'https://github.com/scpuny/Aether/releases/download/{tag}'
+          families = {
+              'macos-arm64': 'darwin-aarch64',
+              'macos-x64': 'darwin-x86_64',
+              'linux-amd64': 'linux-x86_64',
+              'linux-arm64': 'linux-aarch64',
+              'windows-x64': 'windows-x86_64',
+              'windows-arm64': 'windows-aarch64',
+          }
+          platforms = {}
+          for family, key in families.items():
+              folder = Path('updater') / f'aether-{family}'
+              if not folder.is_dir():
+                  continue
+              candidates = []
+              for sig in folder.glob('*.sig'):
+                  asset = sig.with_suffix('')  # strip only .sig
+                  if not asset.is_file():
+                      continue
+                  name = asset.name
+                  if key.startswith('darwin') and name.endswith('.app.tar.gz'):
+                      priority = 0
+                  elif key.startswith('linux') and name.endswith('.AppImage'):
+                      priority = 0
+                  elif key.startswith('windows') and name.endswith('-setup.exe'):
+                      priority = 0
+                  elif key.startswith('windows') and name.endswith('.msi'):
+                      priority = 1
+                  else:
+                      continue
+                  candidates.append((priority, name, sig.read_text(encoding='utf-8').strip()))
+              if not candidates:
+                  continue
+              candidates.sort()
+              _, name, signature = candidates[0]
+              platforms[key] = {'signature': signature, 'url': f'{base}/{name}'}
+
+          if not platforms:
+              print('No signed updater artifacts found; skipping latest.json (OTA falls back to API + SHA-256)')
+              sys.exit(0)
+
+          release = json.loads(subprocess.check_output([
+              'gh', 'release', 'view', tag, '--json', 'body,publishedAt'
+          ], text=True))
+          manifest = {
+              'version': ver,
+              'notes': release.get('body') or '',
+              'pub_date': release.get('publishedAt') or '',
+              'platforms': platforms,
+          }
+          Path('latest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          print('Generated latest.json for platforms:', ', '.join(sorted(platforms)))
+          PY
+
+          if [ -f latest.json ]; then
+            gh release upload "$TAG" latest.json --clobber
+          fi

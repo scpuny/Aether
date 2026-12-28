@@ -2,7 +2,8 @@
 # 版本号策略：读取已有 vX.Y.Z tag，取最大者 patch + 1；无 tag 时从 v1.0.0 起步。
 # 打 tag 使用 GH_SYNC_TOKEN（PAT），因此会触发 build.yml（on: push: tags: ['v*']），
 # 由 build.yml 完成多系统/多架构打包并把产物上传到该 Release。
-# 所需 Secrets：GH_SYNC_TOKEN（GitHub PAT，需 repo + workflow 权限）
+# 所需 Secrets：GH_SYNC_TOKEN（GitHub PAT，需 repo + workflow 权限）；
+# 如需生成 OTA 签名更新包，另需 TAURI_SIGNING_PRIVATE_KEY（见 README「自动更新」）。
 
 name: Auto Tag & Release
 

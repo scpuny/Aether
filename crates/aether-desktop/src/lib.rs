@@ -1,6 +1,7 @@
 pub mod browser;
 pub mod commands;
 pub mod ipc;
+pub mod updater;
 
 use aether_core::Engine;
 use commands::AppState;
@@ -69,6 +70,7 @@ pub fn run() -> anyhow::Result<()> {
     engine.start();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState {
             engine: engine.clone(),
             ipc: ipc.clone(),
@@ -76,6 +78,15 @@ pub fn run() -> anyhow::Result<()> {
         })
         .setup(move |app| {
             let handle = app.handle().clone();
+            let auto_check_handle = handle.clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                let check = updater::check_for_updates().await;
+                if let Some(info) = &check.update {
+                    tracing::info!("OTA update available: {} ({})", info.version, info.channel);
+                }
+                let _ = auto_check_handle.emit("update-available", check);
+            });
             let mut rx = engine.subscribe();
             tauri::async_runtime::spawn(async move {
                 while let Ok(event) = rx.recv().await {
@@ -166,6 +177,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::show_in_folder,
             commands::pick_directory,
             commands::window_action,
+            commands::check_for_updates,
+            commands::install_update,
         ])
         .run(tauri::generate_context!())?;
     Ok(())
