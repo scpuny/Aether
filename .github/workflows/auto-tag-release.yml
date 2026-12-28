@@ -1,7 +1,7 @@
 # 推送到 GitHub main 后自动打语义化版本 tag 并创建 GitHub Release。
 # 版本号策略：读取已有 vX.Y.Z tag，取最大者 patch + 1；无 tag 时从 v1.0.0 起步。
 # 打 tag 使用 GH_SYNC_TOKEN（PAT），因此会触发 build.yml（on: push: tags: ['v*']），
-# 由 build.yml 完成三平台打包并把产物上传到该 Release。
+# 由 build.yml 完成多系统/多架构打包并把产物上传到该 Release。
 # 所需 Secrets：GH_SYNC_TOKEN（GitHub PAT，需 repo + workflow 权限）
 
 name: Auto Tag & Release
@@ -41,6 +41,7 @@ jobs:
             NEXT_TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))"
           fi
           echo "tag=${NEXT_TAG}" >> "$GITHUB_OUTPUT"
+          echo "prev_tag=${LAST_TAG}" >> "$GITHUB_OUTPUT"
           echo "Last tag: ${LAST_TAG:-<none>} -> Next tag: ${NEXT_TAG}"
 
       - name: Create and push tag
@@ -58,6 +59,17 @@ jobs:
             push origin "refs/tags/${TAG}"
           echo "Pushed tag ${TAG} (triggers Build Aether)"
 
+      - name: Generate release notes
+        shell: bash
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          PREV_TAG: ${{ steps.version.outputs.prev_tag }}
+        run: |
+          set -euo pipefail
+          python3 scripts/gen-release-notes.py \
+            --tag "$TAG" --prev-tag "$PREV_TAG" --output release-notes.md
+          cat release-notes.md
+
       - name: Create GitHub Release
         shell: bash
         env:
@@ -66,8 +78,9 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release ${TAG} already exists; skip creation."
+            echo "Release ${TAG} already exists; updating notes."
+            gh release edit "$TAG" --title "Aether $TAG" --notes-file release-notes.md
           else
-            gh release create "$TAG" --title "$TAG" --generate-notes
+            gh release create "$TAG" --title "Aether $TAG" --notes-file release-notes.md
             echo "Created release ${TAG}"
           fi
