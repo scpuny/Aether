@@ -140,6 +140,8 @@ pub fn run() -> anyhow::Result<()> {
             });
 
             if let Some(window) = app.get_webview_window("main") {
+                #[cfg(not(target_os = "macos"))]
+                let _ = window.set_shadow(false);
                 let win = window.clone();
                 let state_handle = app.handle().clone();
                 window.on_window_event(move |event| match event {

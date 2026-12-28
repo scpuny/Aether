@@ -131,7 +131,9 @@ body { background: transparent; }
 .app-shell { border: 1px solid var(--border-strong); }
 .platform-windows .app-shell { border-radius: 10px; }
 .platform-linux .app-shell { border-radius: 12px; }
-.platform-macos .app-shell { border-radius: 12px; }
+.platform-macos .app-shell { border-radius: 13px; }
+.platform-macos .titlebar { border-radius: 13px 13px 0 0; overflow: hidden; }
+.platform-macos .app-shell.maximized .titlebar { border-radius: 0; }
 .app-shell.maximized { border-radius: 0; border-color: transparent; }
 .titlebar { cursor: default; }
 

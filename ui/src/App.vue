@@ -78,6 +78,10 @@ const isDashboard = computed(() => view.value === 'dashboard')
 const isTaskView = computed(() => view.value !== 'dashboard' && view.value !== 'settings')
 const platform = computed(() => appInfo.value?.os || 'linux')
 const isMac = computed(() => platform.value === 'macos')
+// macOS 无边框透明窗口：圆角与细描边用内联样式强制生效，避免 WebKit 缓存/层叠导致直角或深黑边
+const macShellStyle = computed(() => (isMac.value && !maximized.value
+  ? { borderRadius: '13px', border: '1px solid rgba(120, 140, 190, 0.18)' }
+  : null))
 const isWindows = computed(() => platform.value === 'windows')
 const progressStageText = computed(() => ({
   checking: '检查更新包…',
@@ -601,7 +605,7 @@ onUnmounted(() => {
     </symbol>
   </svg>
 
-  <div class="app-shell" :class="['platform-' + platform, { maximized }]">
+  <div class="app-shell" :class="['platform-' + platform, { maximized }]" :style="macShellStyle">
     <div class="titlebar" data-tauri-drag-region>
       <div class="titlebar-left" data-tauri-drag-region>
         <div v-if="isMac" class="traffic-lights" data-tauri-drag-region="false" @dblclick.stop>
