@@ -10,6 +10,7 @@ let pending = new Map();
 let seq = 0;
 let lastError = null;
 let browserName = 'browser';
+let autoCaptureCache = null;
 
 function detectBrowser() {
   const ua = navigator.userAgent;
@@ -78,24 +79,31 @@ function setSetting(key, value) {
 }
 
 // Desktop settings are authoritative; local storage is the offline fallback.
-async function getAutoCapture() {
+// Cache the flag so download interception does not wait on a status round-trip.
+async function getAutoCapture(force = false) {
+  if (!force && autoCaptureCache !== null) return autoCaptureCache;
   const fallback = await getSetting('autoCapture', true);
-  if (lastError) return fallback;
+  if (lastError) {
+    autoCaptureCache = fallback;
+    return fallback;
+  }
   const res = await sendNative({ type: 'status' }).catch(() => null);
   const desktop = res && res.settings && res.settings.auto_capture_browser;
   if (typeof desktop === 'boolean') {
     await setSetting('autoCapture', desktop);
+    autoCaptureCache = desktop;
     return desktop;
   }
+  autoCaptureCache = fallback;
   return fallback;
 }
 
-async function submitDownload(url, filename, tabId) {
+async function submitDownload(url, filename, tabId, referrerOverride = null) {
   if (!url || !SUPPORTED_URL.test(url)) return { ok: false, error: '不支持的协议' };
   const autoCapture = await getAutoCapture();
   if (!autoCapture && tabId == null) return { ok: false, error: '自动捕获已关闭' };
-  let referrer = null;
-  if (tabId != null) {
+  let referrer = referrerOverride;
+  if (!referrer && tabId != null) {
     try {
       const tab = await new Promise((resolve) => chrome.tabs.get(tabId, resolve));
       referrer = tab && tab.url ? tab.url : null;
@@ -134,13 +142,18 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   submitDownload(url, null, tab ? tab.id : null).catch(() => {});
 });
 
+/* Warm up the cached capture flag on startup so the first download is not delayed */
+getAutoCapture(true).catch(() => {});
+
 /* Capture browser downloads */
 if (chrome.downloads && chrome.downloads.onCreated) {
   chrome.downloads.onCreated.addListener((item) => {
     (async () => {
       const autoCapture = await getAutoCapture();
       if (!autoCapture || !item || !SUPPORTED_URL.test(item.url || '')) return;
-      const res = await submitDownload(item.url, item.filename, null).catch(() => null);
+      // Hand the URL + referrer to Aether; cancel the browser's own copy on success
+      // so only one file is written, by the Aether engine.
+      const res = await submitDownload(item.url, item.filename, null, item.referrer || null).catch(() => null);
       if (res && res.ok) {
         try { chrome.downloads.cancel(item.id); } catch (_) { /* ignore */ }
       }
@@ -192,6 +205,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         case 'setOptions': {
           const autoCapture = Boolean(message.autoCapture);
+          autoCaptureCache = autoCapture;
           await setSetting('autoCapture', autoCapture);
           await setSetting('showOverlay', Boolean(message.showOverlay));
           await sendNative({ type: 'set_auto_capture', value: autoCapture }).catch(() => null);
