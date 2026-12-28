@@ -70,7 +70,7 @@ Tauri 桌面端 (Vue3 UI)  ← EngineEvent 事件推送
 ├── ui/                          Vue 3 + Vite 前端界面
 ├── scripts/
 │   └── browser_capture_test.py  零依赖本地接管测试台
-└── .github/workflows/build.yml  三平台 CI：应用构建 + 扩展 zip 打包
+└── .github/workflows/build.yml  多系统/多架构 CI：原生安装包 + 扩展 zip 打包
 ```
 
 ## 技术栈
@@ -178,12 +178,24 @@ cargo test -p aether-core
 推送到 GitHub `main` 后的完整链路：
 
 1. `.github/workflows/auto-tag-release.yml` 自动计算下一个语义化版本 tag（读取已有 `vX.Y.Z`，取最大者 patch + 1；首次为 `v1.0.0`），用 `GH_SYNC_TOKEN` 推送 tag 并创建带自动变更说明的 GitHub Release。
-2. tag（`v*`）触发 `.github/workflows/build.yml`：三平台 Release 构建 + 浏览器扩展 zip 打包，完成后把产物上传到对应 Release。
+2. tag（`v*`）触发 `.github/workflows/build.yml`：按「系统发行版 + CPU 架构」矩阵构建原生安装包 + 浏览器扩展 zip 打包，完成后把产物上传到对应 Release。
 
-产物：
+产物矩阵（均以版本 `vX.Y.Z` 为例）：
 
-- `aether-<os>.zip`（`ubuntu-latest` / `macos-latest` / `windows-latest`）：Release 模式编译的可执行文件 `aether-desktop` 与 `aether-native-host`
-- `aether-browser-extension.zip`：`manifest.json` 位于 zip 根目录，可直接加载或上传扩展商店
+| 目标系统 / 架构 | Runner | 安装包 |
+|---|---|---|
+| Ubuntu / Debian（amd64 / x86_64） | `ubuntu-24.04` | `Aether_X.Y.Z_amd64.deb` |
+| CentOS / RHEL / Fedora（x86_64） | `ubuntu-24.04` | `Aether-X.Y.Z-1.x86_64.rpm` |
+| 通用 Linux（amd64，含 Arch 等） | `ubuntu-24.04` | `Aether_X.Y.Z_amd64.AppImage` |
+| Ubuntu / Debian（arm64 / aarch64） | `ubuntu-24.04-arm` | `Aether_X.Y.Z_arm64.deb` |
+| CentOS / RHEL / Fedora（aarch64） | `ubuntu-24.04-arm` | `Aether-X.Y.Z-1.aarch64.rpm` |
+| 通用 Linux（arm64） | `ubuntu-24.04-arm` | `Aether_X.Y.Z_aarch64.AppImage` |
+| macOS Intel（x64） | `macos-15-intel` | `Aether_X.Y.Z_x64.dmg` |
+| macOS Apple Silicon / M 系（arm64） | `macos-latest` | `Aether_X.Y.Z_aarch64.dmg` |
+| Windows x64（MSI + NSIS） | `windows-latest` | `Aether_X.Y.Z_x64_en-US.msi`、`Aether_X.Y.Z_x64-setup.exe` |
+| Windows ARM64（NSIS） | `windows-11-arm` | `Aether_X.Y.Z_arm64-setup.exe` |
+
+此外每个目标附带对应架构的 `aether-native-host-<family>`（供浏览器扩展 Native Messaging 使用），以及 `aether-browser-extension.zip`（`manifest.json` 位于 zip 根目录，可直接加载或上传扩展商店）。
 
 版本号如需发布次版本/主版本，可手动创建对应 tag（如 `v1.1.0`），后续自动 patch 递增会基于最大值继续。
 
