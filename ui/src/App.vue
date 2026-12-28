@@ -709,12 +709,13 @@ onUnmounted(() => {
           <section class="stats-grid">
             <div v-for="c in statCards" :key="c.tag" class="stat-card" :class="'stat-' + c.tone">
               <div class="stat-card-glow"></div>
-              <div class="stat-top">
+              <div class="stat-body">
                 <div class="stat-icon"><svg><use :href="'#i-' + c.icon"/></svg></div>
-                <span class="stat-tag">{{ c.tag }}</span>
+                <div class="stat-info">
+                  <div class="stat-label">{{ c.label }}</div>
+                  <div class="stat-value num">{{ c.value }}<span v-if="c.unit" class="stat-unit">{{ c.unit }}</span></div>
+                </div>
               </div>
-              <div class="stat-label">{{ c.label }}</div>
-              <div class="stat-value num">{{ c.value }}<span v-if="c.unit" class="stat-unit">{{ c.unit }}</span></div>
               <div class="stat-bar"><i :style="{ width: c.ratio + '%' }"></i></div>
             </div>
           </section>
