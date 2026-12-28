@@ -28,6 +28,9 @@ if [ -n "${CI_COMMIT_REF_NAME:-}" ] && [ "$CI_COMMIT_REF_NAME" != "$SOURCE_BRANC
 fi
 
 # 定位代码源工作目录（云效代码源下载到 /root/workspace/<source_id> 或 $PROJECT_DIR）
+if [ ! -d .git ] && [ -d codeup_repo/.git ]; then
+  cd codeup_repo
+fi
 if [ ! -d .git ] && [ -n "${PROJECT_DIR:-}" ] && [ -d "$PROJECT_DIR/.git" ]; then
   cd "$PROJECT_DIR"
 fi
