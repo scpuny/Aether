@@ -69,8 +69,9 @@ for attempt in 1 2 3; do
   sleep 5
 done
 if [ "$PUSH_OK" -ne 1 ]; then
-  echo "ERROR: 推送 GitHub 失败。云效公共构建集群访问 github.com 可能受限；" >&2
-  echo "       可在流水线变量中配置 GITHUB_PROXY，或改用可直连 GitHub 的构建集群。" >&2
-  exit 1
+  echo "WARN: 云效构建集群直推 GitHub 失败（出口到 github.com:443 受限）。" >&2
+  echo "      已由 GitHub Actions .github/workflows/sync-from-codeup.yml 反向拉取兜底，" >&2
+  echo "      数分钟内自动同步并触发打包；如需即时直推，可在流水线变量配置 GITHUB_PROXY。" >&2
+  exit 0
 fi
 echo "Done: GitHub ${TARGET_BRANCH} 已同步"
