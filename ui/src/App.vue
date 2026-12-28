@@ -482,7 +482,7 @@ const chartPath = computed(() => {
   const rx = showNetRx.value ? netRxHistory.value : null
   const tx = showNetTx.value ? netTxHistory.value : null
   const W = chartWidth.value
-  const H = chartExpanded.value ? 210 : 128
+  const H = chartExpanded.value ? 260 : 168
   const pad = { l: 58, r: 16, t: 12, b: 28 }
   const pw = Math.max(10, W - pad.l - pad.r)
   const ph = H - pad.t - pad.b
