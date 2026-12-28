@@ -98,6 +98,41 @@ async function getAutoCapture(force = false) {
   return fallback;
 }
 
+// Collect the browser's cookies for the target URL so authenticated downloads
+// (login-gated files, signed CDN links) carry the same session into Aether.
+async function collectHeaders(url) {
+  if (!/^https?:/i.test(url || '')) return null;
+  try {
+    const cookies = await new Promise((resolve, reject) => {
+      chrome.cookies.getAll({ url }, (list) => {
+        if (chrome.runtime.lastError) reject(new Error(chrome.runtime.lastError.message));
+        else resolve(list || []);
+      });
+    });
+    if (!cookies.length) return null;
+    return { Cookie: cookies.map((c) => `${c.name}=${c.value}`).join('; ') };
+  } catch (_) {
+    return null;
+  }
+}
+
+function noteCaptureFailure(reason) {
+  setSetting('lastCaptureError', String(reason || 'Aether 未连接'));
+  try {
+    chrome.action.setBadgeText({ text: '!' });
+    chrome.action.setBadgeBackgroundColor({ color: '#f59e0b' });
+    chrome.action.setTitle({ title: `Aether 下载器 · 部分下载由浏览器接管（${reason}）` });
+  } catch (_) { /* ignore */ }
+}
+
+function clearCaptureFailure() {
+  setSetting('lastCaptureError', '');
+  try {
+    chrome.action.setBadgeText({ text: '' });
+    chrome.action.setTitle({ title: 'Aether 下载器' });
+  } catch (_) { /* ignore */ }
+}
+
 async function submitDownload(url, filename, tabId, referrerOverride = null) {
   if (!url || !SUPPORTED_URL.test(url)) return { ok: false, error: '不支持的协议' };
   const autoCapture = await getAutoCapture();
@@ -109,13 +144,14 @@ async function submitDownload(url, filename, tabId, referrerOverride = null) {
       referrer = tab && tab.url ? tab.url : null;
     } catch (_) { /* ignore */ }
   }
+  const headers = await collectHeaders(url);
   const response = await sendNative({
     type: 'download',
     url,
     filename: filename || null,
     browser: browserName,
     referrer,
-    headers: null
+    headers
   });
   return response;
 }
@@ -151,11 +187,16 @@ if (chrome.downloads && chrome.downloads.onCreated) {
     (async () => {
       const autoCapture = await getAutoCapture();
       if (!autoCapture || !item || !SUPPORTED_URL.test(item.url || '')) return;
-      // Hand the URL + referrer to Aether; cancel the browser's own copy on success
-      // so only one file is written, by the Aether engine.
-      const res = await submitDownload(item.url, item.filename, null, item.referrer || null).catch(() => null);
+      // Hand the URL + referrer + cookies to Aether; cancel the browser's own copy
+      // on success so only one file is written. On failure, leave the browser's
+      // download intact and show a friendly hint instead of silently dropping it.
+      const res = await submitDownload(item.url, item.filename, null, item.referrer || null)
+        .catch((e) => ({ ok: false, error: String(e && e.message ? e.message : e) }));
       if (res && res.ok) {
+        clearCaptureFailure();
         try { chrome.downloads.cancel(item.id); } catch (_) { /* ignore */ }
+      } else {
+        noteCaptureFailure((res && res.error) || 'Aether 未连接');
       }
     })();
   });
@@ -199,7 +240,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         case 'getOptions': {
           sendResponse({
             autoCapture: await getAutoCapture(),
-            showOverlay: await getSetting('showOverlay', false)
+            showOverlay: await getSetting('showOverlay', false),
+            lastCaptureError: await getSetting('lastCaptureError', '')
           });
           break;
         }

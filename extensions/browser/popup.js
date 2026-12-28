@@ -24,6 +24,12 @@ async function refresh() {
   const opts = await send({ type: 'getOptions' }).catch(() => ({}));
   setSwitch('autoCapture', opts.autoCapture);
   setSwitch('showOverlay', opts.showOverlay);
+  const warn = $('captureWarn');
+  if (opts.lastCaptureError) {
+    warn.textContent = `最近有下载未由 Aether 接管（${opts.lastCaptureError}），已自动回退为浏览器下载。请确认 Aether 桌面端已启动，或重试该链接。`;
+  } else {
+    warn.textContent = '';
+  }
 
   const res = await send({ type: 'status' }).catch(() => null);
   const box = $('tasks');
