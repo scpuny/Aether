@@ -377,7 +377,16 @@ async function installBrowser() {
     const report = await invoke('install_browser_integration')
     browserReport.value = report
     browserInstalled.value = Boolean(report.extension_installed)
-    toast(report.extension_installed ? '浏览器集成与扩展均已就绪' : 'Native Messaging 已安装，请在浏览器加载扩展', 'success')
+    if (report.extension_installed) {
+      toast('浏览器集成与扩展均已就绪', 'success')
+    } else {
+      // Extension is already bundled with the installer; only Chrome's manual
+      // "Load unpacked" step remains. Copy the path and open the manager so the
+      // user can paste it directly instead of hunting for files.
+      try { await navigator.clipboard.writeText(report.extension_dir) } catch (_) {}
+      toast('扩展目录已复制，请在浏览器扩展管理页粘贴加载', 'success')
+      await invoke('open_browser_extensions_page')
+    }
   } catch (e) {
     toast(`安装失败：${e}`, 'error')
   }
@@ -704,8 +713,8 @@ onUnmounted(() => {
                 <div class="stat-icon"><svg><use :href="'#i-' + c.icon"/></svg></div>
                 <span class="stat-tag">{{ c.tag }}</span>
               </div>
-              <div class="stat-value num"><span class="fixed-metric">{{ c.value }}</span><span v-if="c.unit" class="stat-unit">{{ c.unit }}</span></div>
               <div class="stat-label">{{ c.label }}</div>
+              <div class="stat-value num">{{ c.value }}<span v-if="c.unit" class="stat-unit">{{ c.unit }}</span></div>
               <div class="stat-bar"><i :style="{ width: c.ratio + '%' }"></i></div>
             </div>
           </section>
@@ -928,7 +937,7 @@ onUnmounted(() => {
                     <div class="switch" :class="{ on: settings.auto_capture_browser }" @click="saveSettings({ auto_capture_browser: !settings.auto_capture_browser })"></div>
                   </div>
                 </div>
-                <p class="hint">一键安装 Native Messaging Host 清单并把扩展复制到稳定目录，兼容 Chrome / Edge / Chromium / Brave / Vivaldi / Firefox。随后在浏览器扩展管理页开启「开发者模式」，点击「加载已解压的扩展程序」并选择下方目录。</p>
+                <p class="hint">扩展已随安装包内置，无需单独下载。点击「安装浏览器集成」将自动注册 Native Messaging Host、复制扩展到稳定目录并打开扩展管理页；开启「开发者模式」后点击「加载已解压的扩展程序」，粘贴已复制的目录即可（Chrome 出于安全策略不允许第三方桌面程序静默加载未打包扩展）。</p>
                 <div class="update-actions">
                   <button class="btn btn-primary btn-sm" @click="installBrowser"><svg><use href="#i-bolt"/></svg> 安装浏览器集成</button>
                   <button class="btn btn-secondary btn-sm" @click="openBrowserExtensions"><svg><use href="#i-open"/></svg> 打开扩展管理页</button>
