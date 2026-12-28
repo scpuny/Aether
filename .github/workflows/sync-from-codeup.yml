@@ -1,0 +1,64 @@
+# 反向同步：由 GitHub Actions（境外 runner）主动从云效 CodeUp 拉取 main 并推送到 GitHub main。
+# 背景：云效北京公共构建集群出口到 github.com:443 存在稳定阻断，直推会 Empty reply / timeout；
+#       而 GitHub runner 访问阿里云 CodeUp 公网不受影响，因此改用反向拉取保证最终一致。
+# 触发：每 5 分钟轮询一次 + 支持手动运行；仅当 CodeUp main 有 GitHub 尚未包含的提交时才推送。
+# 推送使用 GH_SYNC_TOKEN（PAT），从而再次触发 build.yml 的三平台打包。
+# 所需 Secrets：CODEUP_USER、CODEUP_PASS（CodeUp HTTPS 克隆账号密码）、GH_SYNC_TOKEN（GitHub PAT）
+
+name: Sync from CodeUp
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-from-codeup
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Pull CodeUp main -> GitHub main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GitHub main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Sync CodeUp main into GitHub main
+        env:
+          CODEUP_USER: ${{ secrets.CODEUP_USER }}
+          CODEUP_PASS: ${{ secrets.CODEUP_PASS }}
+          GH_SYNC_TOKEN: ${{ secrets.GH_SYNC_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "${GIT_USER_NAME:-yangbo}"
+          git config user.email "${GIT_USER_EMAIL:-yangbo@users.noreply.github.com}"
+
+          CODEUP_AUTH="Authorization: basic $(printf '%s:%s' "$CODEUP_USER" "$CODEUP_PASS" | base64 -w0)"
+          GH_AUTH="Authorization: basic $(printf 'x-access-token:%s' "$GH_SYNC_TOKEN" | base64 -w0)"
+
+          echo "Fetching CodeUp main ..."
+          git -c "http.https://codeup.aliyun.com/.extraheader=${CODEUP_AUTH}" \
+            fetch --no-tags https://codeup.aliyun.com/648a63d7b44b3d9a1d167e18/Aether.git \
+            main:refs/remotes/codeup/main
+
+          GH_SHA=$(git rev-parse HEAD)
+          CODEUP_SHA=$(git rev-parse refs/remotes/codeup/main)
+          echo "GitHub main : $GH_SHA"
+          echo "CodeUp main : $CODEUP_SHA"
+
+          if git merge-base --is-ancestor "$CODEUP_SHA" "$GH_SHA"; then
+            echo "Already up-to-date; nothing to sync."
+            exit 0
+          fi
+
+          git checkout -B main "$CODEUP_SHA"
+          git -c "http.https://github.com/.extraheader=${GH_AUTH}" \
+            push origin main:main
+          echo "Synced CodeUp $CODEUP_SHA -> GitHub main (triggers Build Aether)"
