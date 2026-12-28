@@ -32,6 +32,10 @@
     "active": true,
     "targets": "all",
     "createUpdaterArtifacts": true,
+    "externalBin": ["binaries/aether-native-host"],
+    "resources": {
+      "../../extensions/browser": "browser-extension"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

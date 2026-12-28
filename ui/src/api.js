@@ -217,10 +217,16 @@ export async function invoke(command, args = {}) {
         etag: null,
         last_modified: null
       }
+    case 'get_browser_integration_status':
+      return false
+    case 'open_browser_extensions_page':
+      return null
     case 'install_browser_integration':
       return {
         native_host_path: '/usr/local/bin/aether-native-host',
         manifest_path: '/home/yangbo/.config/google-chrome/NativeMessagingHosts/com.aether.downloader.json',
+        extension_dir: '/home/yangbo/.local/share/aether/browser-extension',
+        extension_installed: false,
         installed_browsers: ['Google Chrome', 'Chromium', 'Microsoft Edge', 'Brave', 'Vivaldi', 'Mozilla Firefox'],
         chromium_extension_id: 'gejbmiiojgaomohidenfmichblbcgaak',
         firefox_extension_id: 'aether-downloader@xhmes.com'

@@ -33,7 +33,7 @@ pub fn run() -> anyhow::Result<()> {
     std::fs::create_dir_all(&data_dir)?;
 
     if args.iter().any(|a| a == "--install-browser-integration") {
-        let report = browser::install_browser_integration()?;
+        let report = browser::install_browser_integration(None)?;
         println!("{}", serde_json::to_string_pretty(&report)?);
         return Ok(());
     }
@@ -173,6 +173,8 @@ pub fn run() -> anyhow::Result<()> {
             commands::update_settings,
             commands::get_app_info,
             commands::install_browser_integration,
+            commands::get_browser_integration_status,
+            commands::open_browser_extensions_page,
             commands::open_file,
             commands::show_in_folder,
             commands::pick_directory,

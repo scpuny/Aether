@@ -131,6 +131,20 @@ jobs:
       - name: Build Rust workspace (${{ matrix.target }})
         run: cargo build --release --workspace --target ${{ matrix.target }}
 
+      - name: Prepare native messaging host sidecar
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p crates/aether-desktop/binaries
+          EXT=""
+          if [[ "$TARGET" == *windows* ]]; then EXT=".exe"; fi
+          SRC="target/$TARGET/release/aether-native-host$EXT"
+          if [ ! -f "$SRC" ]; then SRC="target/release/aether-native-host$EXT"; fi
+          cp "$SRC" "crates/aether-desktop/binaries/aether-native-host-$TARGET$EXT"
+          chmod +x "crates/aether-desktop/binaries/aether-native-host-$TARGET$EXT" || true
+
       - name: Build native installers (Tauri, ${{ matrix.bundles }})
         working-directory: crates/aether-desktop
         shell: bash

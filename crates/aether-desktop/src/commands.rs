@@ -1,4 +1,7 @@
-use crate::browser::{install_browser_integration as setup_browser_integration, BrowserInstallReport};
+use crate::browser::{
+    install_browser_integration as setup_browser_integration, open_browser_extensions,
+    BrowserInstallReport,
+};
 use crate::ipc::IpcInfo;
 use crate::updater::{self, UpdateCheck, UpdateInfo};
 use aether_core::{
@@ -116,8 +119,18 @@ pub fn get_app_info(state: State<'_, AppState>) -> AppInfo {
 }
 
 #[tauri::command]
-pub fn install_browser_integration() -> Result<BrowserInstallReport, String> {
-    setup_browser_integration().map_err(err)
+pub fn install_browser_integration(app: tauri::AppHandle) -> Result<BrowserInstallReport, String> {
+    setup_browser_integration(Some(&app)).map_err(err)
+}
+
+#[tauri::command]
+pub fn get_browser_integration_status() -> Result<bool, String> {
+    Ok(crate::browser::detect_extension_installed())
+}
+
+#[tauri::command]
+pub fn open_browser_extensions_page() -> Result<(), String> {
+    open_browser_extensions().map_err(err)
 }
 
 #[tauri::command]
