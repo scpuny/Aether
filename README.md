@@ -167,11 +167,11 @@ cargo test -p aether-core
 仓库以云效 CodeUp 为主，推送到云效后由云效流水线自动同步到 GitHub（`https://github.com/scpuny/Aether.git`）：
 
 - 同步脚本：`scripts/sync-to-github.sh`，读取私密变量 `GITHUB_TOKEN`，用 `http.extraheader` 传认证（token 不进 URL/日志），仅当触发分支为 `main` 时把 `HEAD` 推送到 GitHub `main`，并自动补全浅克隆历史。
-- 流水线定义：`aether-sync.flow.yml`（云效 Flow Pipeline as Code，可直接导入创建流水线；CodeUp `main` 推送触发）。
+- 流水线定义：`.flow/aether-sync.flow.yml`（云效 Flow Pipeline as Code，可直接导入创建流水线；仅 CodeUp `main` 推送触发，`dev` 等分支不触发、不推送）。
 
 配置步骤：
 1. 在 GitHub 生成 PAT（公开仓库勾选 `public_repo`，私有仓库勾选 `repo`）。
-2. 云效控制台 → 流水线 → 新建流水线 → 导入 YAML，粘贴 `aether-sync.flow.yml`，把 `serviceConnection` 替换为你的 CodeUp 服务连接 ID（云效「企业设置 → 服务连接管理」获取，或可视化绑定代码源后「导出 YAML」查看）。
+2. 云效控制台 → 流水线 → 新建流水线 → 导入 YAML，粘贴 `.flow/aether-sync.flow.yml`，把 `serviceConnection` 替换为你的 CodeUp 服务连接 ID（云效「企业设置 → 服务连接管理」获取，或可视化绑定代码源后「导出 YAML」查看）。
 3. 流水线「变量和缓存 > 字符变量」新增私密变量 `GITHUB_TOKEN`，粘贴 PAT 并开启「私密模式」。
 4. 保存并运行一次；之后推送到云效 `main` 即自动同步到 GitHub。
 

@@ -42,4 +42,5 @@ stages:
                 set -e
                 # 代码源下载到 /root/workspace/codeup_repo（以 source_id 命名）
                 if [ -d codeup_repo ]; then cd codeup_repo; fi
+                # Command 步骤工作目录为代码源根目录，与 YAML 文件所在目录无关
                 bash scripts/sync-to-github.sh
