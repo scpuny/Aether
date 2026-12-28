@@ -77,6 +77,44 @@ pub fn run() -> anyhow::Result<()> {
             data_dir: data_dir.clone(),
         })
         .setup(move |app| {
+            // macOS uses a native Overlay titlebar: this gives us AppKit's smooth
+            // zoom() maximize animation and the standard rounded corners / hairline
+            // border (matching native apps such as WeChat), while our custom
+            // titlebar content still fills the transparent overlay area.
+            // Other platforms keep the frameless custom titlebar.
+            #[cfg(target_os = "macos")]
+            tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::App("index.html".into()),
+            )
+            .title("Aether · 全能下载")
+            .inner_size(1200.0, 790.0)
+            .min_inner_size(880.0, 580.0)
+            .center()
+            .resizable(true)
+            .decorations(true)
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .transparent(false)
+            .shadow(true)
+            .build()?;
+
+            #[cfg(not(target_os = "macos"))]
+            tauri::WebviewWindowBuilder::new(
+                app,
+                "main",
+                tauri::WebviewUrl::App("index.html".into()),
+            )
+            .title("Aether · 全能下载")
+            .inner_size(1200.0, 790.0)
+            .min_inner_size(880.0, 580.0)
+            .center()
+            .resizable(true)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .build()?;
+
             let handle = app.handle().clone();
             let auto_check_handle = handle.clone();
             tauri::async_runtime::spawn(async move {

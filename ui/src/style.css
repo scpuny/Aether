@@ -127,15 +127,15 @@ body { background: transparent; }
 [data-theme='dark'] .wc-btn.wc-close:hover { background: #ef4444; }
 .platform-linux .wc-btn { width: 42px; }
 
-/* Frameless window frame */
+/* Window frame: macOS uses the native AppKit frame (rounded corners, hairline
+   border and shadow), other platforms use a CSS frame on the frameless window. */
 .app-shell { border: 1px solid var(--border-strong); }
+.platform-macos .app-shell { border: none; border-radius: 0; }
 .platform-windows .app-shell { border-radius: 10px; }
 .platform-linux .app-shell { border-radius: 12px; }
-.platform-macos .app-shell { border-radius: 13px; }
-.platform-macos .titlebar { border-radius: 13px 13px 0 0; overflow: hidden; }
-.platform-macos .app-shell.maximized .titlebar { border-radius: 0; }
 .app-shell.maximized { border-radius: 0; border-color: transparent; }
 .titlebar { cursor: default; }
+.traffic-lights-spacer { width: 68px; flex: 0 0 68px; }
 
 /* Sidebar */
 .sidebar {

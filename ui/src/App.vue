@@ -76,12 +76,11 @@ const overviewNav = computed(() => navItems.filter((i) => i.group === 'overview'
 const taskNav = computed(() => navItems.filter((i) => i.group === 'tasks'))
 const isDashboard = computed(() => view.value === 'dashboard')
 const isTaskView = computed(() => view.value !== 'dashboard' && view.value !== 'settings')
-const platform = computed(() => appInfo.value?.os || 'linux')
+const platform = computed(() => appInfo.value?.os || (/Macintosh/i.test(navigator.userAgent) ? 'macos' : 'linux'))
 const isMac = computed(() => platform.value === 'macos')
-// macOS 无边框透明窗口：圆角与细描边用内联样式强制生效，避免 WebKit 缓存/层叠导致直角或深黑边
-const macShellStyle = computed(() => (isMac.value && !maximized.value
-  ? { borderRadius: '13px', border: '1px solid rgba(120, 140, 190, 0.18)' }
-  : null))
+// macOS 采用原生 Overlay 标题栏：圆角、细描边与阴影由 AppKit 绘制，
+// 与系统原生窗口一致（包括微信），不再用 CSS 叠加圆角与边框。
+const macShellStyle = null
 const isWindows = computed(() => platform.value === 'windows')
 const progressStageText = computed(() => ({
   checking: '检查更新包…',
@@ -608,11 +607,8 @@ onUnmounted(() => {
   <div class="app-shell" :class="['platform-' + platform, { maximized }]" :style="macShellStyle">
     <div class="titlebar" data-tauri-drag-region>
       <div class="titlebar-left" data-tauri-drag-region>
-        <div v-if="isMac" class="traffic-lights" data-tauri-drag-region="false" @dblclick.stop>
-          <button class="tl-btn tl-close" title="关闭" @click.stop="windowAction('close')"></button>
-          <button class="tl-btn tl-min" title="最小化" @click.stop="windowAction('minimize')"></button>
-          <button class="tl-btn tl-max" title="最大化" @click.stop="windowAction('toggle_maximize')"></button>
-        </div>
+        <!-- 原生红绿灯由 macOS Overlay 标题栏绘制，这里仅保留等宽拖拽占位 -->
+        <div v-if="isMac" class="traffic-lights-spacer" data-tauri-drag-region></div>
         <div class="titlebar-brand" data-tauri-drag-region="deep">
           <svg><use href="#i-logo"/></svg>
           <span>Aether</span>

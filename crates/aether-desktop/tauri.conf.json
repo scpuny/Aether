@@ -10,21 +10,7 @@
     "frontendDist": "../../ui/dist"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "Aether · 全能下载",
-        "width": 1200,
-        "height": 790,
-        "minWidth": 880,
-        "minHeight": 580,
-        "center": true,
-        "resizable": true,
-        "decorations": false,
-        "transparent": true,
-        "shadow": true
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }
