@@ -1,5 +1,7 @@
-# 由 auto-tag-release.yml 打出的 v* tag 触发：按操作系统打原生安装包 + 扩展 zip + 上传到 GitHub Release
-# Linux: deb / rpm / AppImage；macOS: dmg；Windows: msi / nsis(.exe)
+# 由 auto-tag-release.yml 打出的 v* tag 触发：按「系统发行版 + CPU 架构」矩阵打原生安装包 + 扩展 zip + 上传 Release
+# Linux: deb(Ubuntu/Debian) / rpm(CentOS/RHEL/Fedora) / AppImage(通用)，各 amd64 + arm64
+# macOS: dmg(Intel x64 + Apple Silicon aarch64)
+# Windows: msi + nsis(x64)，nsis(arm64)
 name: Build Aether
 
 on:
@@ -12,26 +14,64 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.os }})
+    name: Build (${{ matrix.label }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # Linux x86_64 → Ubuntu/Debian deb + CentOS/RHEL rpm + 通用 AppImage
+          - os: ubuntu-24.04
+            label: ubuntu-debian-amd64
+            family: linux-amd64
+            target: x86_64-unknown-linux-gnu
             bundles: deb,rpm
-          - os: macos-latest
+            optional_bundles: appimage
+          # Linux ARM64 → Ubuntu/Debian deb + CentOS/RHEL rpm + 通用 AppImage
+          - os: ubuntu-24.04-arm
+            label: ubuntu-debian-arm64
+            family: linux-arm64
+            target: aarch64-unknown-linux-gnu
+            bundles: deb,rpm
+            optional_bundles: appimage
+          # macOS Intel (x86_64)
+          - os: macos-15-intel
+            label: macos-intel-x64
+            family: macos-x64
+            target: x86_64-apple-darwin
             bundles: dmg
+            optional_bundles: ''
+          # macOS Apple Silicon (arm64 / M 系)
+          - os: macos-latest
+            label: macos-apple-silicon-arm64
+            family: macos-arm64
+            target: aarch64-apple-darwin
+            bundles: dmg
+            optional_bundles: ''
+          # Windows x64 → MSI + NSIS
           - os: windows-latest
+            label: windows-x64
+            family: windows-x64
+            target: x86_64-pc-windows-msvc
             bundles: msi,nsis
+            optional_bundles: ''
+          # Windows ARM64 → NSIS（WiX v3 仅支持 x64，故不打 MSI）
+          - os: windows-11-arm
+            label: windows-arm64
+            family: windows-arm64
+            target: aarch64-pc-windows-msvc
+            bundles: nsis
+            optional_bundles: ''
     env:
       APPIMAGE_EXTRACT_AND_RUN: 1
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust
+      - name: Install Rust (${{ matrix.target }})
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - uses: actions/setup-node@v4
         with:
@@ -55,8 +95,8 @@ jobs:
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
             patchelf rpm libfuse2t64
 
-      - name: Install WiX Toolset (Windows MSI)
-        if: runner.os == 'Windows'
+      - name: Install WiX Toolset (Windows x64 MSI)
+        if: runner.os == 'Windows' && matrix.family == 'windows-x64'
         run: choco install wixtoolset -y --no-progress
 
       - name: Align version with tag
@@ -82,36 +122,55 @@ jobs:
           print('Aligned version:', ver)
           PY
 
-      - name: Build Rust workspace
-        run: cargo build --release --workspace
+      - name: Build Rust workspace (${{ matrix.target }})
+        run: cargo build --release --workspace --target ${{ matrix.target }}
 
-      - name: Build native installers (Tauri)
+      - name: Build native installers (Tauri, ${{ matrix.bundles }})
         working-directory: crates/aether-desktop
         shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BUNDLES: ${{ matrix.bundles }}
+          OPTIONAL_BUNDLES: ${{ matrix.optional_bundles }}
         run: |
           set -euo pipefail
-          if [ "${{ runner.os }}" = "Linux" ]; then
-            # deb / rpm 为核心产物，必须成功；AppImage 依赖 FUSE/外部工具，容错处理
-            npx --yes @tauri-apps/cli@^2 build --bundles deb,rpm
-            npx --yes @tauri-apps/cli@^2 build --bundles appimage || echo "AppImage skipped (optional)"
-          else
-            npx --yes @tauri-apps/cli@^2 build --bundles ${{ matrix.bundles }}
+          npx --yes @tauri-apps/cli@^2 build --target "$TARGET" --bundles "$BUNDLES"
+          if [ -n "$OPTIONAL_BUNDLES" ]; then
+            npx --yes @tauri-apps/cli@^2 build --target "$TARGET" --bundles "$OPTIONAL_BUNDLES" \
+              || echo "Optional bundles ($OPTIONAL_BUNDLES) skipped"
           fi
 
       - name: Collect installers
         shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          FAMILY: ${{ matrix.family }}
         run: |
           set -euo pipefail
           mkdir -p dist
-          for root in target/release/bundle crates/aether-desktop/target/release/bundle; do
+          for root in \
+            "target/$TARGET/release/bundle" \
+            "target/release/bundle" \
+            "crates/aether-desktop/target/$TARGET/release/bundle" \
+            "crates/aether-desktop/target/release/bundle"; do
             [ -d "$root" ] || continue
             find "$root" -type f \
               \( -name 'Aether*.deb' -o -name 'Aether*.rpm' -o -name 'Aether*.AppImage' \
                  -o -name 'Aether*.dmg' -o -name 'Aether*.msi' -o -name 'Aether*.exe' \) \
               -exec cp {} dist/ \;
           done
-          for f in target/release/aether-native-host target/release/aether-native-host.exe; do
-            [ -f "$f" ] && cp "$f" dist/
+          for f in \
+            "target/$TARGET/release/aether-native-host" \
+            "target/release/aether-native-host" \
+            "target/$TARGET/release/aether-native-host.exe" \
+            "target/release/aether-native-host.exe"; do
+            if [ -f "$f" ]; then
+              case "$f" in
+                *.exe) cp "$f" "dist/aether-native-host-$FAMILY.exe" ;;
+                *)     cp "$f" "dist/aether-native-host-$FAMILY" ;;
+              esac
+              break
+            fi
           done
           ls -lh dist
           test -n "$(ls -A dist)"
@@ -119,7 +178,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: aether-${{ matrix.os }}
+          name: aether-${{ matrix.family }}
           path: dist/*
           if-no-files-found: error
 
