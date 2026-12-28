@@ -1,4 +1,5 @@
-# 由 auto-tag-release.yml 打出的 v* tag 触发：三平台 Release 构建 + 扩展 zip + 上传到 GitHub Release
+# 由 auto-tag-release.yml 打出的 v* tag 触发：按操作系统打原生安装包 + 扩展 zip + 上传到 GitHub Release
+# Linux: deb / rpm / AppImage；macOS: dmg；Windows: msi / nsis(.exe)
 name: Build Aether
 
 on:
@@ -16,7 +17,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            bundles: deb,rpm
+          - os: macos-latest
+            bundles: dmg
+          - os: windows-latest
+            bundles: msi,nsis
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: 1
 
     steps:
       - uses: actions/checkout@v4
@@ -42,23 +51,67 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            patchelf rpm libfuse2t64
+
+      - name: Install WiX Toolset (Windows MSI)
+        if: runner.os == 'Windows'
+        run: choco install wixtoolset -y --no-progress
+
+      - name: Align version with tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          VER: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VER="${VER#v}"
+          python3 - "$VER" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          ver = sys.argv[1]
+          p = Path('crates/aether-desktop/tauri.conf.json')
+          d = json.loads(p.read_text(encoding='utf-8'))
+          d['version'] = ver
+          p.write_text(json.dumps(d, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          c = Path('Cargo.toml')
+          s = c.read_text(encoding='utf-8')
+          s = re.sub(r'(?m)^(version\s*=\s*)"[^"]+"', lambda m: m.group(1) + f'"{ver}"', s, count=1)
+          c.write_text(s, encoding='utf-8')
+          print('Aligned version:', ver)
+          PY
 
       - name: Build Rust workspace
         run: cargo build --release --workspace
 
-      - name: Package platform binaries
+      - name: Build native installers (Tauri)
+        working-directory: crates/aether-desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            # deb / rpm 为核心产物，必须成功；AppImage 依赖 FUSE/外部工具，容错处理
+            npx --yes @tauri-apps/cli@^2 build --bundles deb,rpm
+            npx --yes @tauri-apps/cli@^2 build --bundles appimage || echo "AppImage skipped (optional)"
+          else
+            npx --yes @tauri-apps/cli@^2 build --bundles ${{ matrix.bundles }}
+          fi
+
+      - name: Collect installers
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            7z a "dist/aether-${{ matrix.os }}.zip" \
-              target/release/aether-desktop.exe target/release/aether-native-host.exe
-          else
-            zip -j "dist/aether-${{ matrix.os }}.zip" \
-              target/release/aether-desktop target/release/aether-native-host
-          fi
+          find target/release/bundle crates/aether-desktop/target/release/bundle -type f 2>/dev/null \
+            \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
+               -o -name '*.dmg' -o -name '*.msi' -o -name '*.exe' \) \
+            -exec cp {} dist/ \;
+          for f in target/release/aether-native-host target/release/aether-native-host.exe; do
+            [ -f "$f" ] && cp "$f" dist/
+          done
+          ls -lh dist
+          test -n "$(ls -A dist)"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4

@@ -257,7 +257,7 @@ fn pick_directory_blocking(current: Option<String>) -> Result<Option<String>, St
     {
         let initial_expr = match initial {
             Some(dir) => format!("'{}'", dir.replace('\'', "''")),
-            None => "$env:USERPROFILE",
+            None => "$env:USERPROFILE".to_string(),
         };
         let script = format!(
             "Add-Type -AssemblyName System.Windows.Forms; \
