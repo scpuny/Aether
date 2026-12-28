@@ -59,7 +59,7 @@ Tauri 桌面端 (Vue3 UI)  ← EngineEvent 事件推送
 
 ```
 .
-├── assets/                      Logo 设计源文件 (logo.svg / logo-mark.svg)
+├── assets/                      Logo 源图与展示图 (logo.svg / logo-mark.svg / logo.png)
 ├── crates/
 │   ├── aether-core/             下载引擎、协议适配器、SQLite 持久化、网络监控
 │   ├── aether-desktop/          Tauri 2 桌面端、IPC 服务、浏览器集成、CLI
