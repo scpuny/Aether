@@ -1,0 +1,32 @@
+# 云效 Flow · Pipeline as Code 模板：CodeUp 推送后自动同步到 GitHub
+# 用法：云效控制台 > 流水线 > 新建流水线 > YAML 导入，粘贴本文件并按需替换 <service-connection-id>
+# 同时需在「变量和缓存 > 字符变量」新增私密变量 GITHUB_TOKEN（GitHub PAT）
+name: Sync Aether to GitHub
+
+sources:
+  codeup_repo:
+    type: codeup
+    name: Aether (CodeUp)
+    endpoint: https://codeup.aliyun.com/648a63d7b44b3d9a1d167e18/Aether.git
+    branch: main
+    triggerEvents:
+      - push
+    certificate:
+      type: serviceConnection
+      serviceConnection: <service-connection-id>   # 云效代码源服务连接 ID，可视化绑定后可在 YAML 中查看
+
+stages:
+  sync_stage:
+    name: 同步到 GitHub
+    jobs:
+      sync_job:
+        name: 推送镜像仓库
+        runsOn: public/cn-beijing
+        steps:
+          sync_step:
+            step: Command
+            name: 执行同步脚本
+            with:
+              run: |
+                cd codeup_repo
+                bash scripts/sync-to-github.sh

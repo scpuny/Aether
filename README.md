@@ -162,6 +162,15 @@ cargo test -p aether-core
 
 内置迷你 HTTP 服务（支持 Range、Cookie / Referer 校验），端到端验证带 Cookie 下载成功、带 Referer 下载成功、无 Cookie 正确失败以及最终哈希一致。
 
+## 云效 → GitHub 自动同步
+
+仓库以云效 CodeUp 为主，推送到云效后由云效流水线自动同步到 GitHub（`https://github.com/scpuny/Aether.git`）：
+
+- 同步脚本：`scripts/sync-to-github.sh`，读取私密变量 `GITHUB_TOKEN`，用 `http.extraheader` 传认证（token 不进 URL/日志），仅当触发分支为 `main` 时把 `HEAD` 推送到 GitHub `main`，并自动补全浅克隆历史。
+- 流水线模板：`scripts/yunxiao-sync-pipeline.yml`（云效 Pipeline as Code，代码推送触发）。
+
+配置步骤：在 GitHub 生成 PAT（公开仓库勾选 `public_repo`，私有仓库勾选 `repo`）→ 云效流水线「变量和缓存」新增私密字符变量 `GITHUB_TOKEN` → 添加「执行命令」步骤运行 `bash scripts/sync-to-github.sh` → 开启代码源推送触发。
+
 ## CI 与产物
 
 `.github/workflows/build.yml` 在推送 `main` 或 PR 时触发，产出两类 artifact：
