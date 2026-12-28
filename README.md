@@ -164,16 +164,14 @@ cargo test -p aether-core
 
 ## 云效 → GitHub 自动同步
 
-仓库以云效 CodeUp 为主，推送到云效后由云效流水线自动同步到 GitHub（`https://github.com/scpuny/Aether.git`）：
+仓库以云效 CodeUp 为主，推送 `main` 后自动同步到 GitHub（`https://github.com/scpuny/Aether.git`），并触发 GitHub Actions 打包。采用**双保险**链路：
 
-- 同步脚本：`scripts/sync-to-github.sh`，读取私密变量 `GITHUB_TOKEN`，用 `http.extraheader` 传认证（token 不进 URL/日志），仅当触发分支为 `main` 时把 `HEAD` 推送到 GitHub `main`，并自动补全浅克隆历史。
-- 流水线定义：`aether-sync.flow.yml`（云效 Flow Pipeline as Code，可直接导入创建流水线；CodeUp `main` 推送触发）。
+1. **云效直推（即时，可选代理）**：云效流水线「Aether代码推送流程」在 CodeUp `main` 推送时执行 `scripts/sync-to-github.sh`（`aether-sync.flow.yml`），读取私密变量 `GITHUB_TOKEN`，用 `http.extraheader` 传认证（token 不进 URL/日志），仅当触发分支为 `main` 时推送 `HEAD` 到 GitHub `main`。若云效公共构建集群出口到 `github.com` 受限，可在流水线「变量和缓存」新增私密变量 `GITHUB_PROXY`（HTTP 代理地址）启用即时直推；直推失败时告警退出 0，不影响下方兜底。
+2. **GitHub 反向拉取（默认兜底，稳定）**：`.github/workflows/sync-from-codeup.yml` 每 5 分钟（并支持手动触发）由 GitHub Actions 境外 runner 主动从 CodeUp 拉取 `main`，仅当存在新提交时用 `GH_SYNC_TOKEN` 推送到 GitHub `main`，进而触发 `build.yml` 打包。所需 GitHub Secrets：`CODEUP_USER`、`CODEUP_PASS`（CodeUp HTTPS 克隆账号密码）、`GH_SYNC_TOKEN`（GitHub PAT，需 `repo` + `workflow` 权限）。
 
-配置步骤：
-1. 在 GitHub 生成 PAT（公开仓库勾选 `public_repo`，私有仓库勾选 `repo`）。
-2. 云效控制台 → 流水线 → 新建流水线 → 导入 YAML，粘贴 `aether-sync.flow.yml`，把 `serviceConnection` 替换为你的 CodeUp 服务连接 ID（云效「企业设置 → 服务连接管理」获取，或可视化绑定代码源后「导出 YAML」查看）。
-3. 流水线「变量和缓存 > 字符变量」新增私密变量 `GITHUB_TOKEN`，粘贴 PAT 并开启「私密模式」。
-4. 保存并运行一次；之后推送到云效 `main` 即自动同步到 GitHub。
+> 说明：云效北京公共构建集群出口到 `github.com:443` 存在稳定阻断（连接超时 / `Empty reply from server`），因此默认以反向拉取保证最终一致；如需秒级同步，请在云效配置 `GITHUB_PROXY` 或改用可直连 GitHub 的构建集群。
+
+其他分支（如 `dev`）推送既不触发云效同步，也不会推送到 GitHub。
 
 ## CI 与产物
 
