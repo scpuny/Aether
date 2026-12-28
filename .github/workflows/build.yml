@@ -67,6 +67,14 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+      - name: Attach to Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" dist/* --clobber
+
   package-extension:
     name: Package browser extension
     runs-on: ubuntu-latest
@@ -87,28 +95,10 @@ jobs:
           path: aether-browser-extension.zip
           if-no-files-found: error
 
-  release:
-    name: Attach assets to GitHub Release
-    # 即使某个平台构建失败，也把已成功的产物挂到 Release
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
-    needs: [build, package-extension]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-
-      - name: Upload assets to Release
+      - name: Attach extension to Release
+        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          ls -lh dist
-          if compgen -G "dist/*" >/dev/null; then
-            gh release upload "$TAG" dist/* --clobber
-          fi
-          gh release view "$TAG" --json tagName,assets
+        run: gh release upload "$TAG" aether-browser-extension.zip --clobber
