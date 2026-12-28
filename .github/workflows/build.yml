@@ -53,3 +53,23 @@ jobs:
             target/release/aether-native-host
             target/release/aether-native-host.exe
           if-no-files-found: ignore
+
+  package-extension:
+    name: Package browser extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Package extension as zip
+        working-directory: extensions/browser
+        run: zip -r ../../aether-browser-extension.zip . -x "*.DS_Store" "__MACOSX/*"
+
+      - name: Verify zip layout
+        run: unzip -l aether-browser-extension.zip
+
+      - name: Upload extension artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aether-browser-extension
+          path: aether-browser-extension.zip
+          if-no-files-found: error
