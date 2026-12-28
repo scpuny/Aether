@@ -10,6 +10,21 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{Emitter, Manager, WindowEvent};
 use tracing_subscriber::EnvFilter;
 
+#[cfg(target_os = "macos")]
+fn apply_live_resize_policy(view: &objc2_app_kit::NSView) -> usize {
+    use objc2_app_kit::NSViewLayerContentsRedrawPolicy;
+    // AppKit's default OnSetNeedsDisplay stretches the cached layer during
+    // zoom() frame animation, then WKWebView repaints a beat later — making the
+    // native frame appear to grow before its content. DuringViewResize repaints
+    // every resize frame so the WebView tracks the window frame together.
+    view.setLayerContentsRedrawPolicy(NSViewLayerContentsRedrawPolicy::DuringViewResize);
+    let mut count = 1;
+    for sub in view.subviews().iter() {
+        count += apply_live_resize_policy(&sub);
+    }
+    count
+}
+
 pub fn run() -> anyhow::Result<()> {
     // WebKitGTK 2.52+ defaults to DMA-BUF/GL composition. On X11 hosts without
     // /dev/dri (llvmpipe software rendering) this leaves the WebView blank.
@@ -107,7 +122,8 @@ pub fn run() -> anyhow::Result<()> {
             // double-clicking the titlebar.
             #[cfg(target_os = "macos")]
             {
-                use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+                use objc2_app_kit::{NSView, NSWindow, NSWindowCollectionBehavior};
+
                 if let Some(window) = app.get_webview_window("main") {
                     if let Ok(ptr) = window.ns_window() {
                         let ns_window = unsafe { &*(ptr as *mut NSWindow) };
@@ -116,7 +132,23 @@ pub fn run() -> anyhow::Result<()> {
                         behavior.insert(NSWindowCollectionBehavior::FullScreenNone);
                         ns_window.setCollectionBehavior(behavior);
                     }
+                    if let Ok(ptr) = window.ns_view() {
+                        let content_view = unsafe { &*(ptr as *mut NSView) };
+                        let n = apply_live_resize_policy(content_view);
+                        tracing::info!("macOS live-resize policy applied to {} views", n);
+                    }
                 }
+                let delayed_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                    if let Some(window) = delayed_handle.get_webview_window("main") {
+                        if let Ok(ptr) = window.ns_view() {
+                            let content_view = unsafe { &*(ptr as *mut objc2_app_kit::NSView) };
+                            let n = apply_live_resize_policy(content_view);
+                            tracing::info!("macOS live-resize policy re-applied to {} views", n);
+                        }
+                    }
+                });
             }
 
             #[cfg(not(target_os = "macos"))]
