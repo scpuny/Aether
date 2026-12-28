@@ -50,7 +50,27 @@ if git rev-parse --is-shallow-repository 2>/dev/null | grep -q true; then
   git fetch --unshallow origin 2>/dev/null || git fetch origin || true
 fi
 
+# 云效公共构建集群访问 github.com 偶发中断：低速超时 + 重试，避免长时间挂起
+export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1024}"
+export GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-30}"
+if [ -n "${GITHUB_PROXY:-}" ]; then
+  export http_proxy="$GITHUB_PROXY" https_proxy="$GITHUB_PROXY"
+fi
+
 echo "Syncing $(git rev-parse --short HEAD) -> ${GITHUB_REPO} (${TARGET_BRANCH})"
-git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
-  push "$GITHUB_REPO" "HEAD:refs/heads/${TARGET_BRANCH}"
+PUSH_OK=0
+for attempt in 1 2 3; do
+  if git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+       push "$GITHUB_REPO" "HEAD:refs/heads/${TARGET_BRANCH}"; then
+    PUSH_OK=1
+    break
+  fi
+  echo "WARN: 第 ${attempt} 次推送失败，稍后重试" >&2
+  sleep 5
+done
+if [ "$PUSH_OK" -ne 1 ]; then
+  echo "ERROR: 推送 GitHub 失败。云效公共构建集群访问 github.com 可能受限；" >&2
+  echo "       可在流水线变量中配置 GITHUB_PROXY，或改用可直连 GitHub 的构建集群。" >&2
+  exit 1
+fi
 echo "Done: GitHub ${TARGET_BRANCH} 已同步"
