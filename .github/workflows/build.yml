@@ -106,8 +106,8 @@ jobs:
           for root in target/release/bundle crates/aether-desktop/target/release/bundle; do
             [ -d "$root" ] || continue
             find "$root" -type f \
-              \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
-                 -o -name '*.dmg' -o -name '*.msi' -o -name '*.exe' \) \
+              \( -name 'Aether*.deb' -o -name 'Aether*.rpm' -o -name 'Aether*.AppImage' \
+                 -o -name 'Aether*.dmg' -o -name 'Aether*.msi' -o -name 'Aether*.exe' \) \
               -exec cp {} dist/ \;
           done
           for f in target/release/aether-native-host target/release/aether-native-host.exe; do
