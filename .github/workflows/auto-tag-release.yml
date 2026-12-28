@@ -1,0 +1,73 @@
+# 推送到 GitHub main 后自动打语义化版本 tag 并创建 GitHub Release。
+# 版本号策略：读取已有 vX.Y.Z tag，取最大者 patch + 1；无 tag 时从 v1.0.0 起步。
+# 打 tag 使用 GH_SYNC_TOKEN（PAT），因此会触发 build.yml（on: push: tags: ['v*']），
+# 由 build.yml 完成三平台打包并把产物上传到该 Release。
+# 所需 Secrets：GH_SYNC_TOKEN（GitHub PAT，需 repo + workflow 权限）
+
+name: Auto Tag & Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-tag-release
+  cancel-in-progress: false
+
+jobs:
+  tag-and-release:
+    name: Create version tag and release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compute next version tag
+        id: version
+        shell: bash
+        run: |
+          LAST_TAG=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n1)
+          if [ -z "$LAST_TAG" ]; then
+            NEXT_TAG="v1.0.0"
+          else
+            IFS='.' read -r MAJOR MINOR PATCH <<< "${LAST_TAG#v}"
+            NEXT_TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+          fi
+          echo "tag=${NEXT_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Last tag: ${LAST_TAG:-<none>} -> Next tag: ${NEXT_TAG}"
+
+      - name: Create and push tag
+        shell: bash
+        env:
+          GH_SYNC_TOKEN: ${{ secrets.GH_SYNC_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Release $TAG"
+          GH_AUTH="Authorization: basic $(printf 'x-access-token:%s' "$GH_SYNC_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=${GH_AUTH}" \
+            push origin "refs/tags/${TAG}"
+          echo "Pushed tag ${TAG} (triggers Build Aether)"
+
+      - name: Create GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GH_SYNC_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; skip creation."
+          else
+            gh release create "$TAG" --title "$TAG" --generate-notes
+            echo "Created release ${TAG}"
+          fi

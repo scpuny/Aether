@@ -164,21 +164,28 @@ cargo test -p aether-core
 
 ## 云效 → GitHub 自动同步
 
-仓库以云效 CodeUp 为主，推送 `main` 后自动同步到 GitHub（`https://github.com/scpuny/Aether.git`），并触发 GitHub Actions 打包。采用**双保险**链路：
+仓库以云效 CodeUp 为主，推送 `main` 后自动同步到 GitHub（`https://github.com/scpuny/Aether.git`），并自动打 tag、创建 Release 与打包。采用**双保险**链路：
 
 1. **云效直推（即时，可选代理）**：云效流水线「Aether代码推送流程」在 CodeUp `main` 推送时执行 `scripts/sync-to-github.sh`（`aether-sync.flow.yml`），读取私密变量 `GITHUB_TOKEN`，用 `http.extraheader` 传认证（token 不进 URL/日志），仅当触发分支为 `main` 时推送 `HEAD` 到 GitHub `main`。若云效公共构建集群出口到 `github.com` 受限，可在流水线「变量和缓存」新增私密变量 `GITHUB_PROXY`（HTTP 代理地址）启用即时直推；直推失败时告警退出 0，不影响下方兜底。
-2. **GitHub 反向拉取（默认兜底，稳定）**：`.github/workflows/sync-from-codeup.yml` 每 5 分钟（并支持手动触发）由 GitHub Actions 境外 runner 主动从 CodeUp 拉取 `main`，仅当存在新提交时用 `GH_SYNC_TOKEN` 推送到 GitHub `main`，进而触发 `build.yml` 打包。所需 GitHub Secrets：`CODEUP_USER`、`CODEUP_PASS`（CodeUp HTTPS 克隆账号密码）、`GH_SYNC_TOKEN`（GitHub PAT，需 `repo` + `workflow` 权限）。
+2. **GitHub 反向拉取（默认兜底，稳定）**：`.github/workflows/sync-from-codeup.yml` 每 5 分钟（并支持手动触发）由 GitHub Actions 境外 runner 主动从 CodeUp 拉取 `main`，仅当存在新提交时用 `GH_SYNC_TOKEN` 推送到 GitHub `main`，进而触发下方自动打 tag / Release / 打包链路。所需 GitHub Secrets：`CODEUP_USER`、`CODEUP_PASS`（CodeUp HTTPS 克隆账号密码）、`GH_SYNC_TOKEN`（GitHub PAT，需 `repo` + `workflow` 权限）。
 
 > 说明：云效北京公共构建集群出口到 `github.com:443` 存在稳定阻断（连接超时 / `Empty reply from server`），因此默认以反向拉取保证最终一致；如需秒级同步，请在云效配置 `GITHUB_PROXY` 或改用可直连 GitHub 的构建集群。
 
 其他分支（如 `dev`）推送既不触发云效同步，也不会推送到 GitHub。
 
-## CI 与产物
+## 自动 Tag / Release 与 CI 产物
 
-`.github/workflows/build.yml` 在推送 `main` 或 PR 时触发，产出两类 artifact：
+推送到 GitHub `main` 后的完整链路：
 
-- `aether-<os>`（`ubuntu-latest` / `macos-latest` / `windows-latest`）：Release 模式编译的可执行文件
-- `aether-browser-extension`：`aether-browser-extension.zip`，`manifest.json` 位于 zip 根目录，可直接加载或上传扩展商店
+1. `.github/workflows/auto-tag-release.yml` 自动计算下一个语义化版本 tag（读取已有 `vX.Y.Z`，取最大者 patch + 1；首次为 `v1.0.0`），用 `GH_SYNC_TOKEN` 推送 tag 并创建带自动变更说明的 GitHub Release。
+2. tag（`v*`）触发 `.github/workflows/build.yml`：三平台 Release 构建 + 浏览器扩展 zip 打包，完成后把产物上传到对应 Release。
+
+产物：
+
+- `aether-<os>.zip`（`ubuntu-latest` / `macos-latest` / `windows-latest`）：Release 模式编译的可执行文件 `aether-desktop` 与 `aether-native-host`
+- `aether-browser-extension.zip`：`manifest.json` 位于 zip 根目录，可直接加载或上传扩展商店
+
+版本号如需发布次版本/主版本，可手动创建对应 tag（如 `v1.1.0`），后续自动 patch 递增会基于最大值继续。
 
 ## 已知限制
 

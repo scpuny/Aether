@@ -1,10 +1,13 @@
-# 由云效同步到 GitHub main 后触发：三平台 Release 构建 + 浏览器扩展 zip 打包
+# 由 auto-tag-release.yml 打出的 v* tag 触发：三平台 Release 构建 + 扩展 zip + 上传到 GitHub Release
 name: Build Aether
 
 on:
   push:
-    branches: [main]
+    tags: ['v*']
   pull_request:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -44,16 +47,25 @@ jobs:
       - name: Build Rust workspace
         run: cargo build --release --workspace
 
+      - name: Package platform binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            7z a "dist/aether-${{ matrix.os }}.zip" \
+              target/release/aether-desktop.exe target/release/aether-native-host.exe
+          else
+            zip -j "dist/aether-${{ matrix.os }}.zip" \
+              target/release/aether-desktop target/release/aether-native-host
+          fi
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: aether-${{ matrix.os }}
-          path: |
-            target/release/aether-desktop
-            target/release/aether-desktop.exe
-            target/release/aether-native-host
-            target/release/aether-native-host.exe
-          if-no-files-found: ignore
+          path: dist/*
+          if-no-files-found: error
 
   package-extension:
     name: Package browser extension
@@ -74,3 +86,26 @@ jobs:
           name: aether-browser-extension
           path: aether-browser-extension.zip
           if-no-files-found: error
+
+  release:
+    name: Attach assets to GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, package-extension]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Upload assets to Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ls -lh dist
+          gh release upload "$TAG" dist/* --clobber
+          gh release view "$TAG" --json tagName,assets
