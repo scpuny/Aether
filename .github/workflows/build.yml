@@ -13,8 +13,40 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    name: Test & UI build gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            patchelf
+
+      - name: Build UI
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run Rust test suite
+        run: cargo test --workspace
+
   build:
     name: Build (${{ matrix.label }})
+    needs: test
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -215,6 +247,7 @@ jobs:
 
   package-extension:
     name: Package browser extension
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

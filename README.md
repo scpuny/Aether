@@ -25,9 +25,9 @@
 - **完整性校验**：支持 SHA-256 / SHA-512 / MD5 校验
 - **限速与调度**：全局限速（bps）、批量暂停/恢复、清理已完成任务
 - **实时仪表盘**：统计卡片、实时吞吐曲线（网格 + 动态坐标轴）、本机网络上下行速率叠加
-- **自定义主窗体**：关闭原生装饰，按平台区分 macOS 交通灯与 Windows/Linux 窗口按钮，支持拖拽、最大化/还原、最小化
-- **浏览器下载自动接管**：像迅雷一样监控浏览器下载并自动交给 Aether 引擎，支持 Cookie / Referer 透传与失败友好回退
-- **主题切换**：浅色 / 深色毛玻璃 + 蓝紫渐变，切换静默保存
+- **跨平台主窗体**：macOS 使用原生 Overlay 标题栏与系统圆角/细描边，禁用原生全屏使绿键与双击标题栏统一走平滑 `zoom`；Windows/Linux 为无边框自定义标题栏，支持拖拽、最大化/还原、最小化
+- **浏览器下载自动接管**：像迅雷一样监控浏览器下载并自动交给 Aether 引擎，支持 Cookie / Referer 透传与失败友好回退；扩展已内置于安装包
+- **主题切换**：浅色 / 深色毛玻璃，主色 `#4F6EF7` 单色云下载 Logo，切换静默保存
 
 ## 支持的协议
 
@@ -120,11 +120,11 @@ cargo tauri build
 ### 启用步骤
 
 1. 启动 Aether 桌面端，在「偏好设置 → 浏览器插件集成」确认「自动捕获浏览器下载」已开启，点击「安装浏览器集成」。
-   也会往 Chrome / Edge / Chromium / Brave / Vivaldi / Firefox 写入 Native Messaging Host 清单；命令行等价方式：
+   该操作会把安装包内置的扩展复制到稳定目录（macOS 为 `~/Library/Application Support/aether/browser-extension`），并往 Chrome / Edge / Chromium / Brave / Vivaldi / Firefox 写入 Native Messaging Host 清单；命令行等价方式：
    ```bash
    ./target/release/aether-desktop --install-browser-integration
    ```
-2. 在浏览器扩展程序页开启开发者模式，加载 `extensions/browser` 目录（或使用 CI 产出的 `aether-browser-extension.zip` 解压后加载）。
+2. 在打开的浏览器扩展程序页开启开发者模式，点击「加载已解压扩展」并选择上述扩展目录（或使用 CI 产出的 `aether-browser-extension.zip` 解压后加载）。Chromium 不允许桌面程序静默安装扩展，因此这一步必须手动确认。
 3. 之后网页上点击下载，扩展通过 `chrome.downloads.onCreated` 拦截，收集目标站 Cookie 与 Referer 交给 Aether 引擎；成功后取消浏览器原生下载，避免重复落盘。
 
 固定扩展 ID：Chromium 系 `gejbmiiojgaomohidenfmichblbcgaak`，Firefox `aether-downloader@xhmes.com`；Native Host 名 `com.aether.downloader`。
@@ -216,6 +216,8 @@ cargo test -p aether-core
 - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：私钥密码（若生成时留空可不配置）。
 
 配置后，`build.yml` 会在打 tag 时自动生成 `.sig` 签名文件与 macOS `Aether.app.tar.gz`，并由 `publish-updater-manifest` 任务汇总生成 `latest.json` 上传到该 Release。未配置私钥时 CI 仍正常构建原生安装包，桌面端自动使用 SHA-256 回退通道。
+
+验证官方通道是否生效：检查该 tag 的 Release 资产是否包含 `latest.json` 与对应 `.sig`，在桌面端「偏好设置 → 软件自动更新」触发检查，更新详情中的通道应显示 `official`。`build.yml` 的 `test` 任务会先执行 `cargo test --workspace` 与前端构建，通过后才允许打包与发布。
 
 > 私钥一旦丢失将无法为后续更新签名，请妥善保管；更换密钥对时必须同步更新 `tauri.conf.json` 中的公钥并重新发布。
 
