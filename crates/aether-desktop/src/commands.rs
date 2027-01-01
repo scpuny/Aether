@@ -1,11 +1,15 @@
-use crate::browser::{install_browser_integration as setup_browser_integration, BrowserInstallReport};
+use crate::browser::{
+    install_browser_integration as setup_browser_integration, open_browser_extensions,
+    BrowserInstallReport,
+};
 use crate::ipc::IpcInfo;
+use crate::updater::{self, UpdateCheck, UpdateInfo};
 use aether_core::{
     DownloadTask, Engine, EngineSettings, NewTaskRequest, ProbeResult,
 };
 use serde::Serialize;
 use std::path::PathBuf;
-use tauri::{State, Window};
+use tauri::{AppHandle, State, Window};
 
 pub struct AppState {
     pub engine: Engine,
@@ -115,8 +119,18 @@ pub fn get_app_info(state: State<'_, AppState>) -> AppInfo {
 }
 
 #[tauri::command]
-pub fn install_browser_integration() -> Result<BrowserInstallReport, String> {
-    setup_browser_integration().map_err(err)
+pub fn install_browser_integration(app: tauri::AppHandle) -> Result<BrowserInstallReport, String> {
+    setup_browser_integration(Some(&app)).map_err(err)
+}
+
+#[tauri::command]
+pub fn get_browser_integration_status() -> Result<bool, String> {
+    Ok(crate::browser::detect_extension_installed())
+}
+
+#[tauri::command]
+pub fn open_browser_extensions_page() -> Result<(), String> {
+    open_browser_extensions().map_err(err)
 }
 
 #[tauri::command]
@@ -282,6 +296,18 @@ fn pick_directory_blocking(current: Option<String>) -> Result<Option<String>, St
 
     #[allow(unreachable_code)]
     Ok(None)
+}
+
+/// 检查 GitHub Releases 上的新版本（官方签名清单优先，API + SHA-256 回退）。
+#[tauri::command]
+pub async fn check_for_updates() -> UpdateCheck {
+    updater::check_for_updates().await
+}
+
+/// 下载并校验更新包，然后调用平台安装器；成功时应用会重启或退出。
+#[tauri::command]
+pub async fn install_update(app: AppHandle, info: UpdateInfo) -> Result<(), String> {
+    updater::install_update(&app, &info).await
 }
 
 /// Window controls for the custom titlebar. Returns the maximized state so the

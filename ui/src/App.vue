@@ -28,6 +28,8 @@ const toasts = ref([])
 const maximized = ref(false)
 let unlisten = null
 let unlistenWindowState = null
+let unlistenUpdate = null
+let unlistenUpdateProgress = null
 
 const newUrls = ref('')
 const newFilename = ref('')
@@ -39,6 +41,12 @@ const checksumAlgo = ref('')
 const checksumValue = ref('')
 const submitting = ref(false)
 const browserReport = ref(null)
+const browserInstalled = ref(false)
+const settingsTab = ref('download')
+const updateCheck = ref(null)
+const updateDismissed = ref(false)
+const updateBusy = ref(false)
+const updateProgress = ref(null)
 
 const navItems = [
   { key: 'dashboard', label: '仪表盘', icon: 'gauge', group: 'overview' },
@@ -56,13 +64,33 @@ const taskFilters = [
   { key: 'failed', label: '失败与取消' }
 ]
 
+const settingsMenu = [
+  { key: 'download', label: '下载与目录', icon: 'folder', desc: '目录、并发与限速' },
+  { key: 'browser', label: '浏览器插件', icon: 'puzzle', desc: '自动捕获浏览器下载' },
+  { key: 'protocols', label: '协议支持', icon: 'bolt', desc: '多协议与校验管线' },
+  { key: 'update', label: '软件自动更新', icon: 'download', desc: 'GitHub Releases OTA' },
+  { key: 'about', label: '关于与运行环境', icon: 'settings', desc: '版本与本地 IPC' }
+]
+
 const overviewNav = computed(() => navItems.filter((i) => i.group === 'overview'))
 const taskNav = computed(() => navItems.filter((i) => i.group === 'tasks'))
 const isDashboard = computed(() => view.value === 'dashboard')
 const isTaskView = computed(() => view.value !== 'dashboard' && view.value !== 'settings')
-const platform = computed(() => appInfo.value?.os || 'linux')
+const platform = computed(() => appInfo.value?.os || (/Macintosh/i.test(navigator.userAgent) ? 'macos' : 'linux'))
 const isMac = computed(() => platform.value === 'macos')
+// macOS 采用原生 Overlay 标题栏：圆角、细描边与阴影由 AppKit 绘制，
+// 与系统原生窗口一致（包括微信），不再用 CSS 叠加圆角与边框。
+const macShellStyle = null
 const isWindows = computed(() => platform.value === 'windows')
+const progressStageText = computed(() => ({
+  checking: '检查更新包…',
+  downloading: '下载更新包…',
+  installing: '正在安装…',
+  done: '安装完成，正在重启…'
+}[updateProgress.value?.stage] || '准备中…'))
+const progressLabel = computed(() =>
+  progressStageText.value + (updateProgress.value?.percent != null ? ` ${updateProgress.value.percent}%` : '')
+)
 
 const counts = computed(() => ({
   all: tasks.value.length,
@@ -191,14 +219,16 @@ async function windowAction(action) {
 
 async function load() {
   try {
-    const [list, cfg, info] = await Promise.all([
+    const [list, cfg, info, extInstalled] = await Promise.all([
       invoke('list_tasks'),
       invoke('get_settings'),
-      invoke('get_app_info')
+      invoke('get_app_info'),
+      invoke('get_browser_integration_status')
     ])
     tasks.value = list || []
     settings.value = cfg || settings.value
     appInfo.value = info
+    browserInstalled.value = Boolean(extInstalled)
     newDir.value = settings.value.download_dir
     newConnections.value = settings.value.max_connections_per_task
     applyTheme(settings.value.theme)
@@ -231,6 +261,47 @@ async function chooseDownloadDir() {
     await saveSettings({ download_dir: picked })
   } catch (e) {
     toast(`选择目录失败：${e}`, 'error')
+  }
+}
+
+async function refreshUpdate() {
+  updateBusy.value = true
+  try {
+    updateCheck.value = await invoke('check_for_updates')
+    updateDismissed.value = false
+    if (updateCheck.value?.update) {
+      toast(`发现新版本 v${updateCheck.value.update.version}`, 'success')
+    } else {
+      toast('当前已是最新版本', 'success')
+    }
+  } catch (e) {
+    toast(`检查更新失败：${e}`, 'error')
+  } finally {
+    updateBusy.value = false
+  }
+}
+
+async function startUpdate() {
+  const info = updateCheck.value?.update
+  if (!info) return
+  if (isMockMode) {
+    toast('预览模式不执行真实安装，请在桌面端点击更新', 'error')
+    return
+  }
+  updateBusy.value = true
+  updateProgress.value = {
+    stage: 'downloading',
+    downloaded: 0,
+    total: info.size || null,
+    percent: 0
+  }
+  try {
+    await invoke('install_update', { info })
+  } catch (e) {
+    toast(`更新失败：${e}`, 'error')
+    updateProgress.value = null
+  } finally {
+    updateBusy.value = false
   }
 }
 
@@ -306,10 +377,29 @@ async function runCommand(command, id, extra = {}) {
 
 async function installBrowser() {
   try {
-    browserReport.value = await invoke('install_browser_integration')
-    toast('浏览器集成已安装，请加载扩展', 'success')
+    const report = await invoke('install_browser_integration')
+    browserReport.value = report
+    browserInstalled.value = Boolean(report.extension_installed)
+    if (report.extension_installed) {
+      toast('浏览器集成与扩展均已就绪', 'success')
+    } else {
+      // Extension is already bundled with the installer; only Chrome's manual
+      // "Load unpacked" step remains. Copy the path and open the manager so the
+      // user can paste it directly instead of hunting for files.
+      try { await navigator.clipboard.writeText(report.extension_dir) } catch (_) {}
+      toast('扩展目录已复制，请在浏览器扩展管理页粘贴加载', 'success')
+      await invoke('open_browser_extensions_page')
+    }
   } catch (e) {
     toast(`安装失败：${e}`, 'error')
+  }
+}
+
+async function openBrowserExtensions() {
+  try {
+    await invoke('open_browser_extensions_page')
+  } catch (e) {
+    toast(`打开失败：${e}`, 'error')
   }
 }
 
@@ -395,7 +485,7 @@ const chartPath = computed(() => {
   const rx = showNetRx.value ? netRxHistory.value : null
   const tx = showNetTx.value ? netTxHistory.value : null
   const W = chartWidth.value
-  const H = chartExpanded.value ? 210 : 128
+  const H = chartExpanded.value ? 260 : 168
   const pad = { l: 58, r: 16, t: 12, b: 28 }
   const pw = Math.max(10, W - pad.l - pad.r)
   const ph = H - pad.t - pad.b
@@ -450,12 +540,21 @@ onMounted(async () => {
   unlistenWindowState = await listen('window-state', ({ payload }) => {
     if (payload && typeof payload.maximized === 'boolean') maximized.value = payload.maximized
   })
+  unlistenUpdate = await listen('update-available', ({ payload }) => {
+    if (payload) updateCheck.value = payload
+  })
+  unlistenUpdateProgress = await listen('update-progress', ({ payload }) => {
+    if (payload) updateProgress.value = payload
+  })
+  if (isMockMode) updateCheck.value = await invoke('check_for_updates')
   await nextTick()
   bindChartObserver()
 })
 onUnmounted(() => {
   if (unlisten) unlisten()
   if (unlistenWindowState) unlistenWindowState()
+  if (unlistenUpdate) unlistenUpdate()
+  if (unlistenUpdateProgress) unlistenUpdateProgress()
   if (chartObserver) chartObserver.disconnect()
 })
 </script>
@@ -505,15 +604,12 @@ onUnmounted(() => {
     </symbol>
   </svg>
 
-  <div class="app-shell" :class="['platform-' + platform, { maximized }]">
-    <div class="titlebar" data-tauri-drag-region @dblclick="windowAction('toggle_maximize')">
+  <div class="app-shell" :class="['platform-' + platform, { maximized }]" :style="macShellStyle">
+    <div class="titlebar" data-tauri-drag-region>
       <div class="titlebar-left" data-tauri-drag-region>
-        <div v-if="isMac" class="traffic-lights" @dblclick.stop>
-          <button class="tl-btn tl-close" title="关闭" @click.stop="windowAction('close')"></button>
-          <button class="tl-btn tl-min" title="最小化" @click.stop="windowAction('minimize')"></button>
-          <button class="tl-btn tl-max" title="最大化" @click.stop="windowAction('toggle_maximize')"></button>
-        </div>
-        <div class="titlebar-brand" data-tauri-drag-region>
+        <!-- 原生红绿灯由 macOS Overlay 标题栏绘制，这里仅保留等宽拖拽占位 -->
+        <div v-if="isMac" class="traffic-lights-spacer" data-tauri-drag-region></div>
+        <div class="titlebar-brand" data-tauri-drag-region="deep">
           <svg><use href="#i-logo"/></svg>
           <span>Aether</span>
           <span class="titlebar-sep">·</span>
@@ -593,15 +689,33 @@ onUnmounted(() => {
 
       <div class="content-scroll">
         <template v-if="isDashboard">
+          <section v-if="updateCheck?.update && !updateDismissed" class="update-banner">
+            <div class="update-banner-icon"><svg><use href="#i-download"/></svg></div>
+            <div class="update-banner-text">
+              <div class="update-banner-title">发现新版本 v{{ updateCheck.update.version }}</div>
+              <div class="update-banner-sub">当前 v{{ updateCheck.update.current_version }} · {{ updateCheck.update.asset_name }} · {{ updateCheck.update.channel === 'official' ? '已签名校验' : 'GitHub SHA-256 校验' }}</div>
+            </div>
+            <div class="update-banner-actions">
+              <button class="btn btn-primary btn-sm" :disabled="updateBusy" @click="startUpdate">立即更新</button>
+              <button class="btn btn-secondary btn-sm" @click="view = 'settings'; updateDismissed = true">查看详情</button>
+              <button class="btn-icon" title="忽略此提示" @click="updateDismissed = true"><svg><use href="#i-close"/></svg></button>
+            </div>
+            <div v-if="updateProgress" class="update-progress update-banner-progress">
+              <div class="update-progress-bar"><div class="update-progress-fill" :style="{ width: (updateProgress.percent || 0) + '%' }"></div></div>
+              <div class="update-progress-meta num"><span>{{ progressStageText }}</span><span class="fixed-metric">{{ formatBytes(updateProgress.downloaded) }} / {{ updateProgress.total ? formatBytes(updateProgress.total) : '未知大小' }}</span></div>
+            </div>
+          </section>
+
           <section class="stats-grid">
             <div v-for="c in statCards" :key="c.tag" class="stat-card" :class="'stat-' + c.tone">
               <div class="stat-card-glow"></div>
-              <div class="stat-top">
+              <div class="stat-body">
                 <div class="stat-icon"><svg><use :href="'#i-' + c.icon"/></svg></div>
-                <span class="stat-tag">{{ c.tag }}</span>
+                <div class="stat-info">
+                  <div class="stat-label">{{ c.label }}</div>
+                  <div class="stat-value num">{{ c.value }}<span v-if="c.unit" class="stat-unit">{{ c.unit }}</span></div>
+                </div>
               </div>
-              <div class="stat-value num"><span class="fixed-metric">{{ c.value }}</span><span v-if="c.unit" class="stat-unit">{{ c.unit }}</span></div>
-              <div class="stat-label">{{ c.label }}</div>
               <div class="stat-bar"><i :style="{ width: c.ratio + '%' }"></i></div>
             </div>
           </section>
@@ -759,83 +873,130 @@ onUnmounted(() => {
         </template>
 
         <template v-else>
-          <div class="settings-grid">
-            <div class="settings-card">
-              <div class="card-title"><svg><use href="#i-folder"/></svg> 下载目录与并发</div>
-              <div class="setting-row">
-                <div class="setting-info"><div class="setting-name">默认保存目录</div><div class="setting-desc">点击「浏览」通过系统对话框选择，所有新任务将保存至此</div></div>
-              </div>
-              <div class="dir-picker">
-                <div class="dir-value" :title="newDir">
-                  <svg><use href="#i-folder"/></svg>
-                  <span>{{ newDir || '尚未选择目录' }}</span>
-                </div>
-                <button class="btn btn-secondary btn-sm" @click="chooseDownloadDir"><svg><use href="#i-folder"/></svg> 浏览…</button>
-                <button class="btn-icon" title="打开目录" :disabled="!newDir" @click="invoke('open_file', { path: newDir })"><svg><use href="#i-open"/></svg></button>
-              </div>
-              <div class="setting-row" style="margin-top: 12px">
-                <div class="setting-info"><div class="setting-name">同时下载任务数</div><div class="setting-desc">超出数量的任务自动排队</div></div>
-                <div class="setting-control stepper">
-                  <button @click="saveSettings({ max_concurrent_tasks: Math.max(1, settings.max_concurrent_tasks - 1) })">−</button>
-                  <span class="num">{{ settings.max_concurrent_tasks }}</span>
-                  <button @click="saveSettings({ max_concurrent_tasks: Math.min(16, settings.max_concurrent_tasks + 1) })">+</button>
-                </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-info"><div class="setting-name">单任务最大连接数</div><div class="setting-desc">HTTP/HTTPS 支持多分片并发与断点续传</div></div>
-                <div class="setting-control stepper">
-                  <button @click="saveSettings({ max_connections_per_task: Math.max(1, settings.max_connections_per_task - 1) })">−</button>
-                  <span class="num">{{ settings.max_connections_per_task }}</span>
-                  <button @click="saveSettings({ max_connections_per_task: Math.min(32, settings.max_connections_per_task + 1) })">+</button>
-                </div>
-              </div>
-              <div class="setting-row">
-                <div class="setting-info"><div class="setting-name">全局限速</div><div class="setting-desc">0 表示不限速，令牌桶精确控制</div></div>
-                <div class="setting-control">
-                  <input class="input num" style="width: 88px" type="number" min="0" :value="Math.round(settings.speed_limit_bps / 1048576)" @change="saveSettings({ speed_limit_bps: Number($event.target.value) * 1048576 })" />
-                  <span style="font-size: 11.5px; color: var(--text-muted)">MB/s</span>
-                </div>
-              </div>
-            </div>
+          <div class="settings-layout">
+            <aside class="settings-menu">
+              <div class="settings-menu-title">偏好设置</div>
+              <button v-for="item in settingsMenu" :key="item.key" class="settings-menu-item"
+                :class="{ active: settingsTab === item.key }" @click="settingsTab = item.key">
+                <svg><use :href="'#i-' + item.icon"/></svg>
+                <span class="settings-menu-text">
+                  <span class="settings-menu-label">{{ item.label }}</span>
+                  <span class="settings-menu-desc">{{ item.desc }}</span>
+                </span>
+                <i v-if="item.key === 'update' && updateCheck?.update" class="menu-dot" title="发现新版本"></i>
+                <i v-else-if="item.key === 'browser' && !browserInstalled" class="menu-tag">待安装</i>
+              </button>
+            </aside>
 
-            <div class="settings-card">
-              <div class="card-title"><svg><use href="#i-puzzle"/></svg> 浏览器插件集成</div>
-              <div class="setting-row">
-                <div class="setting-info"><div class="setting-name">自动捕获浏览器下载</div><div class="setting-desc">由扩展通过 Native Messaging 提交至本引擎</div></div>
-                <div class="setting-control">
-                  <div class="switch" :class="{ on: settings.auto_capture_browser }" @click="saveSettings({ auto_capture_browser: !settings.auto_capture_browser })"></div>
+            <div class="settings-panels">
+              <div v-if="settingsTab === 'download'" class="settings-card">
+                <div class="card-title"><svg><use href="#i-folder"/></svg> 下载目录与并发</div>
+                <div class="setting-row">
+                  <div class="setting-info"><div class="setting-name">默认保存目录</div><div class="setting-desc">点击「浏览」通过系统对话框选择，所有新任务将保存至此</div></div>
+                </div>
+                <div class="dir-picker">
+                  <div class="dir-value" :title="newDir">
+                    <svg><use href="#i-folder"/></svg>
+                    <span>{{ newDir || '尚未选择目录' }}</span>
+                  </div>
+                  <button class="btn btn-secondary btn-sm" @click="chooseDownloadDir"><svg><use href="#i-folder"/></svg> 浏览…</button>
+                  <button class="btn-icon" title="打开目录" :disabled="!newDir" @click="invoke('open_file', { path: newDir })"><svg><use href="#i-open"/></svg></button>
+                </div>
+                <div class="setting-row" style="margin-top: 12px">
+                  <div class="setting-info"><div class="setting-name">同时下载任务数</div><div class="setting-desc">超出数量的任务自动排队</div></div>
+                  <div class="setting-control stepper">
+                    <button @click="saveSettings({ max_concurrent_tasks: Math.max(1, settings.max_concurrent_tasks - 1) })">−</button>
+                    <span class="num">{{ settings.max_concurrent_tasks }}</span>
+                    <button @click="saveSettings({ max_concurrent_tasks: Math.min(16, settings.max_concurrent_tasks + 1) })">+</button>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-info"><div class="setting-name">单任务最大连接数</div><div class="setting-desc">HTTP/HTTPS 支持多分片并发与断点续传</div></div>
+                  <div class="setting-control stepper">
+                    <button @click="saveSettings({ max_connections_per_task: Math.max(1, settings.max_connections_per_task - 1) })">−</button>
+                    <span class="num">{{ settings.max_connections_per_task }}</span>
+                    <button @click="saveSettings({ max_connections_per_task: Math.min(32, settings.max_connections_per_task + 1) })">+</button>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-info"><div class="setting-name">全局限速</div><div class="setting-desc">0 表示不限速，令牌桶精确控制</div></div>
+                  <div class="setting-control">
+                    <input class="input num" style="width: 88px" type="number" min="0" :value="Math.round(settings.speed_limit_bps / 1048576)" @change="saveSettings({ speed_limit_bps: Number($event.target.value) * 1048576 })" />
+                    <span style="font-size: 11.5px; color: var(--text-muted)">MB/s</span>
+                  </div>
                 </div>
               </div>
-              <p class="hint">一键为当前系统安装 Native Messaging Host 清单，兼容 Chrome / Edge / Chromium / Brave / Vivaldi / Firefox。随后在浏览器「扩展程序 → 加载已解压的扩展程序」中选择项目内的 <code class="code-chip">extensions/browser</code> 目录。</p>
-              <button class="btn btn-primary" style="margin-top: 6px" @click="installBrowser"><svg><use href="#i-bolt"/></svg> 安装浏览器集成</button>
-              <div v-if="browserReport" style="margin-top: 14px">
-                <div class="setting-name">已注册浏览器</div>
+
+              <div v-else-if="settingsTab === 'browser'" class="settings-card">
+                <div class="card-title">
+                  <svg><use href="#i-puzzle"/></svg> 浏览器插件集成
+                  <span class="status-pill" :class="browserInstalled ? 'ok' : 'pending'">{{ browserInstalled ? '扩展已安装' : '扩展未安装' }}</span>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-info"><div class="setting-name">自动捕获浏览器下载</div><div class="setting-desc">由扩展通过 Native Messaging 提交至本引擎</div></div>
+                  <div class="setting-control">
+                    <div class="switch" :class="{ on: settings.auto_capture_browser }" @click="saveSettings({ auto_capture_browser: !settings.auto_capture_browser })"></div>
+                  </div>
+                </div>
+                <p class="hint">扩展已随安装包内置，无需单独下载。点击「安装浏览器集成」将自动注册 Native Messaging Host、复制扩展到稳定目录并打开扩展管理页；开启「开发者模式」后点击「加载已解压的扩展程序」，粘贴已复制的目录即可（Chrome 出于安全策略不允许第三方桌面程序静默加载未打包扩展）。</p>
+                <div class="update-actions">
+                  <button class="btn btn-primary btn-sm" @click="installBrowser"><svg><use href="#i-bolt"/></svg> 安装浏览器集成</button>
+                  <button class="btn btn-secondary btn-sm" @click="openBrowserExtensions"><svg><use href="#i-open"/></svg> 打开扩展管理页</button>
+                </div>
+                <div v-if="browserReport" class="browser-setup">
+                  <div class="setting-name" style="margin-bottom: 8px">扩展目录与已注册浏览器</div>
+                  <div class="path-row">
+                    <code class="code-chip path-value" :title="browserReport.extension_dir">{{ browserReport.extension_dir }}</code>
+                    <button class="btn-icon" title="复制扩展目录" @click="copyText(browserReport.extension_dir)"><svg><use href="#i-copy"/></svg></button>
+                    <button class="btn-icon" title="打开扩展目录" @click="invoke('open_file', { path: browserReport.extension_dir })"><svg><use href="#i-open"/></svg></button>
+                  </div>
+                  <div class="browser-list">
+                    <span v-for="b in browserReport.installed_browsers" :key="b" class="browser-chip">{{ b }}</span>
+                  </div>
+                  <div class="hint">Native Host：<code class="code-chip">{{ browserReport.native_host_path }}</code><br/>Chrome 扩展 ID：<code class="code-chip">{{ browserReport.chromium_extension_id }}</code><br/>Firefox 扩展 ID：<code class="code-chip">{{ browserReport.firefox_extension_id }}</code></div>
+                </div>
+              </div>
+
+              <div v-else-if="settingsTab === 'protocols'" class="settings-card">
+                <div class="card-title"><svg><use href="#i-bolt"/></svg> 协议支持</div>
                 <div class="browser-list">
-                  <span v-for="b in browserReport.installed_browsers" :key="b" class="browser-chip">{{ b }}</span>
+                  <span class="browser-chip">HTTP / HTTPS · 多分片</span>
+                  <span class="browser-chip">FTP / FTPS · 断点续传</span>
+                  <span class="browser-chip">SFTP · 密钥/密码</span>
+                  <span class="browser-chip">WS / WSS · 流式落盘</span>
+                  <span class="browser-chip">Magnet · 扩展接口</span>
                 </div>
-                <div class="hint">Chrome 扩展 ID：<code class="code-chip">{{ browserReport.chromium_extension_id }}</code><br/>Firefox 扩展 ID：<code class="code-chip">{{ browserReport.firefox_extension_id }}</code></div>
+                <p class="hint">所有协议共用统一的限速、暂停/恢复、SQLite 持久化与 SHA-256 / SHA-512 / MD5 校验管线。</p>
               </div>
-            </div>
 
-            <div class="settings-card">
-              <div class="card-title"><svg><use href="#i-bolt"/></svg> 协议支持</div>
-              <div class="browser-list">
-                <span class="browser-chip">HTTP / HTTPS · 多分片</span>
-                <span class="browser-chip">FTP / FTPS · 断点续传</span>
-                <span class="browser-chip">SFTP · 密钥/密码</span>
-                <span class="browser-chip">WS / WSS · 流式落盘</span>
-                <span class="browser-chip">Magnet · 扩展接口</span>
+              <div v-else-if="settingsTab === 'update'" class="settings-card">
+                <div class="card-title"><svg><use href="#i-download"/></svg> 软件自动更新</div>
+                <div class="detail-grid">
+                  <div class="detail-item"><span class="detail-key">当前版本</span><span class="detail-val">Aether v{{ appInfo?.version || '0.1.0' }}</span></div>
+                  <div class="detail-item"><span class="detail-key">更新来源</span><span class="detail-val">github.com/scpuny/Aether Releases</span></div>
+                  <div class="detail-item"><span class="detail-key">检查时间</span><span class="detail-val">{{ updateCheck?.checked_at ? updateCheck.checked_at.slice(0, 19).replace('T', ' ') : '尚未检查' }}</span></div>
+                  <div class="detail-item"><span class="detail-key">状态</span><span class="detail-val">{{ updateProgress ? progressLabel : (updateCheck?.update ? '发现新版本 v' + updateCheck.update.version : '已是最新版本') }}</span></div>
+                </div>
+                <div v-if="updateCheck?.warning" class="update-warning">{{ updateCheck.warning }}</div>
+                <div v-if="updateCheck?.update && !updateProgress" class="update-notes">{{ (updateCheck.update.notes || '').slice(0, 420) || '版本更新已就绪，点击下方按钮安装。' }}</div>
+                <div v-if="updateProgress" class="update-progress">
+                  <div class="update-progress-bar"><div class="update-progress-fill" :style="{ width: (updateProgress.percent || 0) + '%' }"></div></div>
+                  <div class="update-progress-meta num"><span>{{ progressStageText }}</span><span class="fixed-metric">{{ formatBytes(updateProgress.downloaded) }} / {{ updateProgress.total ? formatBytes(updateProgress.total) : '未知大小' }}</span></div>
+                </div>
+                <div class="update-actions">
+                  <button class="btn btn-secondary btn-sm" :disabled="updateBusy" @click="refreshUpdate">检查更新</button>
+                  <button v-if="updateCheck?.update" class="btn btn-primary btn-sm" :disabled="updateBusy" @click="startUpdate">下载并安装 v{{ updateCheck.update.version }}</button>
+                </div>
               </div>
-              <p class="hint">所有协议共用统一的限速、暂停/恢复、SQLite 持久化与 SHA-256 / SHA-512 / MD5 校验管线。</p>
-            </div>
 
-            <div class="settings-card">
-              <div class="card-title"><svg><use href="#i-settings"/></svg> 关于与运行环境</div>
-              <div class="detail-grid">
-                <div class="detail-item"><span class="detail-key">版本</span><span class="detail-val">Aether v{{ appInfo?.version || '0.1.0' }}</span></div>
-                <div class="detail-item"><span class="detail-key">平台</span><span class="detail-val">{{ appInfo?.os }} / {{ appInfo?.arch }}</span></div>
-                <div class="detail-item"><span class="detail-key">数据目录</span><span class="detail-val code-chip">{{ appInfo?.data_dir }}</span></div>
-                <div class="detail-item"><span class="detail-key">本地 IPC</span><span class="detail-val">127.0.0.1:{{ appInfo?.ipc?.port }} · Token 鉴权</span></div>
+              <div v-else class="settings-card">
+                <div class="card-title"><svg><use href="#i-settings"/></svg> 关于与运行环境</div>
+                <div class="detail-grid">
+                  <div class="detail-item"><span class="detail-key">版本</span><span class="detail-val">Aether v{{ appInfo?.version || '0.1.0' }}</span></div>
+                  <div class="detail-item"><span class="detail-key">平台</span><span class="detail-val">{{ appInfo?.os }} / {{ appInfo?.arch }}</span></div>
+                  <div class="detail-item"><span class="detail-key">数据目录</span><span class="detail-val code-chip">{{ appInfo?.data_dir }}</span></div>
+                  <div class="detail-item"><span class="detail-key">本地 IPC</span><span class="detail-val">127.0.0.1:{{ appInfo?.ipc?.port }} · Token 鉴权</span></div>
+                </div>
               </div>
             </div>
           </div>

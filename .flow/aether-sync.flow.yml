@@ -3,10 +3,11 @@
 #
 # 导入方式：云效控制台 > 流水线 > 新建流水线 > 导入 YAML，粘贴本文件
 # 需要配置两项（本文件不含任何密钥）：
-#   1. 把下方 serviceConnection 替换为你的 CodeUp 服务连接 ID
+#   1. 把下方 serviceConnection 替换为你的 CodeUp 服务连接 UUID（rykjihiztg3isbt7）
 #      获取：云效 > 企业设置 > 服务连接管理；或先在可视化界面新建流水线绑定代码源，
-#            再「导出 YAML」查看真实 serviceConnection ID
-#   2. 在流水线「变量和缓存 > 字符变量」新增私密变量 GITHUB_TOKEN（GitHub PAT）
+#            再「导出 YAML」查看真实 serviceConnection UUID
+#   2. 关联含私密变量 GITHUB_TOKEN（GitHub PAT）的加密变量组，或在流水线
+#      「变量和缓存 > 字符变量」新增私密变量 GITHUB_TOKEN
 #      公开仓库勾选 public_repo，私有仓库勾选 repo；开启「私密模式」
 # 触发：仅 push 到 main（branchesFilter 限定）；脚本内还会二次校验 CI_COMMIT_REF_NAME=main，
 #       dev 等其他分支既不触发本流水线，也不会推送到 GitHub
@@ -32,7 +33,9 @@ stages:
     jobs:
       sync_job:
         name: 推送提交到 GitHub
-        runsOn: public/cn-beijing
+        runsOn:
+          group: public/cn-beijing
+          container: build-steps-public-registry.cn-beijing.cr.aliyuncs.com/build-steps/alinux3:latest
         steps:
           sync_step:
             step: Command
@@ -42,4 +45,5 @@ stages:
                 set -e
                 # 代码源下载到 /root/workspace/codeup_repo（以 source_id 命名）
                 if [ -d codeup_repo ]; then cd codeup_repo; fi
+                # Command 步骤工作目录为代码源根目录，与 YAML 文件所在目录无关
                 bash scripts/sync-to-github.sh

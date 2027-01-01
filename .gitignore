@@ -1,6 +1,8 @@
 # Rust
 /target/
 **/*.rs.bk
+# Tauri externalBin sidecars (generated per target triple)
+crates/aether-desktop/binaries/
 
 # Node / UI
 ui/node_modules/
