@@ -41,6 +41,18 @@ jobs:
           npm ci
           npm run build
 
+      # tauri_build::build() validates externalBin at compile time, so the
+      # target-triple sidecar must exist before compiling aether-desktop.
+      - name: Prepare native messaging host sidecar for tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build -p aether-native-host
+          mkdir -p crates/aether-desktop/binaries
+          cp target/debug/aether-native-host \
+            crates/aether-desktop/binaries/aether-native-host-x86_64-unknown-linux-gnu
+          chmod +x crates/aether-desktop/binaries/aether-native-host-x86_64-unknown-linux-gnu
+
       - name: Run Rust test suite
         run: cargo test --workspace
 
@@ -160,8 +172,8 @@ jobs:
           print('Aligned version:', ver, 'updater artifacts:', has_key)
           PY
 
-      - name: Build Rust workspace (${{ matrix.target }})
-        run: cargo build --release --workspace --target ${{ matrix.target }}
+      - name: Build native messaging host sidecar (${{ matrix.target }})
+        run: cargo build --release -p aether-native-host --target ${{ matrix.target }}
 
       - name: Prepare native messaging host sidecar
         shell: bash
@@ -176,6 +188,9 @@ jobs:
           if [ ! -f "$SRC" ]; then SRC="target/release/aether-native-host$EXT"; fi
           cp "$SRC" "crates/aether-desktop/binaries/aether-native-host-$TARGET$EXT"
           chmod +x "crates/aether-desktop/binaries/aether-native-host-$TARGET$EXT" || true
+
+      - name: Build Rust workspace (${{ matrix.target }})
+        run: cargo build --release --workspace --target ${{ matrix.target }}
 
       - name: Build native installers (Tauri, ${{ matrix.bundles }})
         working-directory: crates/aether-desktop
